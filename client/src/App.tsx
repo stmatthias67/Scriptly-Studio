@@ -65,7 +65,7 @@ function Shell() {
     loadError,
     retryLoad,
     saveStatus,
-    flushSave,
+    retrySave,
     data,
   } = useStudio();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -227,7 +227,7 @@ function Shell() {
             <button
               className={`save-status ${saveStatus}`}
               onClick={() => {
-                if (saveStatus === "error") void flushSave().catch(() => {});
+                if (saveStatus === "error") retrySave();
               }}
               title={saveStatus === "error" ? c.saveRetry : de.local}
               disabled={saveStatus !== "error"}
@@ -286,7 +286,7 @@ function Shell() {
               <Route path="/dokumente" component={Documents} />
               <Route path="/dokumente/neu" component={DocumentComposer} />
               <Route path="/dokumente/:id">
-                {p => <Editor documentId={p.id} />}
+                {p => <Editor key={p.id} documentId={p.id} />}
               </Route>
               <Route path="/papierstudio">{() => <PaperStudio />}</Route>
               <Route path="/papierstudio/:id">

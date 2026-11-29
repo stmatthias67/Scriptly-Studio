@@ -24,6 +24,7 @@ import { HandwritingSample } from "./HandwritingSample";
 import PaperPreview from "./PaperPreview";
 import { EmptyState, Modal } from "./components";
 import { DocumentCard } from "./Documents";
+import { backupIsDue, lastBackupAt } from "./backup-reminder";
 
 const sampleText = {
   ...createText(defaultSettings, 88, 155),
@@ -66,6 +67,8 @@ export default function Dashboard() {
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, 3);
   const favorites = data.templates.filter(t => t.favorite).slice(0, 4);
+  const lastBackup = lastBackupAt();
+  const backupDue = backupIsDue(data, lastBackup);
   return (
     <div className="dashboard content-width">
       <div className="welcome-row">
@@ -83,6 +86,18 @@ export default function Dashboard() {
           {de.newDocument}
         </button>
       </div>
+      {backupDue && (
+        <p className="notice backup-reminder" role="note">
+          {lastBackup ? c.backupReminderOld : c.backupReminderNone}{" "}
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => navigate("/einstellungen")}
+          >
+            {c.backupReminderAction}
+          </button>
+        </p>
+      )}
       <section className="atelier-hero">
         <div className="hero-copy">
           <span className="hero-pill">

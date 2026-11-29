@@ -141,10 +141,26 @@ export const appCopy = {
   copiedTitle: "Kopie",
   backupStorageError:
     "Deine Änderungen konnten nicht gespeichert werden. Bitte erstelle eine Sicherung und prüfe den Browserspeicher.",
+  saveErrorQuota:
+    "Der Browserspeicher ist voll. Deine letzten Änderungen sind noch nicht gespeichert. Lade eine Sicherung herunter und entferne nicht mehr benötigte Dokumente oder Bilder.",
+  saveErrorUnavailable:
+    "Der Browserspeicher ist gerade nicht erreichbar. Deine letzten Änderungen sind noch nicht gespeichert.",
+  saveRetrying: "Scriptly versucht es gleich automatisch noch einmal.",
+  saveRetryManual:
+    "Automatische Versuche sind ausgeschöpft. Versuche es manuell erneut und lade zur Sicherheit eine Sicherung herunter.",
+  saveRecovered: "Deine Änderungen sind jetzt gespeichert.",
+  otherTabSaved:
+    "Scriptly Studio hat in einem anderen Tab gespeichert. Lade diese Seite neu, bevor du hier weiterarbeitest, sonst können dort gespeicherte Änderungen überschrieben werden.",
+  reloadPage: "Neu laden",
   preferencesError:
     "Deine Einstellungen konnten nicht gespeichert werden. Der Browserspeicher ist möglicherweise voll oder gesperrt.",
   renameTitle: "Dokument umbenennen",
   actions: "Aktionen für",
   documentSearch: "Dokumente suchen",
   safetyCopy: "Eine Kopie für alle Fälle.",
+  backupReminderNone:
+    "Deine Arbeit liegt nur in diesem Browser. Du hast hier noch keine Sicherung heruntergeladen.",
+  backupReminderOld:
+    "Deine letzte Sicherung ist älter als zwei Wochen. Eine aktuelle Kopie schützt vor Datenverlust.",
+  backupReminderAction: "Jetzt sichern",
 };

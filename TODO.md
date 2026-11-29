@@ -1,31 +1,41 @@
-# Scriptly Studio – Lieferkriterien
+# Scriptly Studio – Lieferkriterien und offene Punkte
 
-- [x] Alte Beispieloberfläche durch eine neue modulare React-/TypeScript-Anwendung ersetzen; Framework/Struktur/Einstiegspunkte/Abhängigkeiten/Styles/Konfiguration und Start/Build prüfen, nützliche Infrastruktur behalten. Alle Benutzertexte Deutsch mit zentraler Lokalisierung, Branding austauschbar. Navigation Übersicht/Schriften/Schrift erstellen/Dokumente/Papierstudio/Vorlagen/Einstellungen, ruhige helle hochwertige Oberfläche, mobile Navigation, Hell/Dunkel, Akzent und Dichte. Keine funktionslosen sichtbaren Bedienelemente.
-- [x] Übersicht mit echten zuletzt verwendeten Dokumenten, Schriftprojekten, Favoritenvorlagen, Schnellstart, Hilfe und ehrlichen Leerzuständen. Dokumente öffnen/umbenennen/duplizieren/mit Bestätigung löschen/exportieren/suchen/sortieren/favorisieren; Schriftprojekte verwalten.
-- [x] Zeichengruppen A–Z/a–z/0–9/Satzzeichen/äöüÄÖÜß/Symbole mit Status und Fortschritt. Reales Zeichnen für Maus/Touch/Stift; Stiftstärke/Radierer/Löschen/Undo/Redo/Hilfslinien/Grundlinie/Höhen-/Zentrierung/Vorschau/Zeichen speichern und einzeln wieder bearbeiten. Schriftname, Größe, Grundlinie, Zeichen-/Wortabstände, Breite, Neigung und Glättung. Deutsche Vorschau. Reale Varianten nur bei echter Implementierung. Echte OTF mit korrekter Unicode-Zuordnung/Metriken/Abständen/Fehlzeichenwarnung/Installationshilfe, keine falschen Downloads; Grenzen von TTF/OTF und Kontextvarianten offenlegen.
-- [x] Mehrseitiger Dokumenteditor mit Seitenübersicht/zentralem Papier/Kontexttoolbar/Einstellungen/Vorschau. Mehrere Textblöcke/Schriftwahl/Größe/Farbe/Fett/Kursiv/Zeilen-/Zeichen-/Absatzabstand/Ausrichtung/Rotation/Position/Größe/Überschriften/Untertitel/Listen/Checklisten. Elemente auswählen/verschieben/skalieren/bearbeiten/duplizieren/löschen mit Undo/Redo. Seiten hinzufügen/löschen/duplizieren/umsortieren/gestalten/navigieren/gesamtes Dokument ansehen. Automatischer Textfluss oder sichtbarer Überlauf und Fortsetzungsmöglichkeit. Bilder/Formen/Linien/Pfeile/Kästchen/Markierung/Datum/Kopf-/Fußzeilen/Seitenzahlen; Bilder sicher importieren, optionale Elemente kontextuell bearbeiten.
-- [x] Papierstudio: Blanko/Linien/Karos/Punkte/Cornell/Aufgaben/Woche/Tag/Lernnotizen/Journal/eigene Layouts. Papier-/Linien-/Raster-/Punktfarben, Stärke/Abstände, Ränder/Kopf-/Fußbereich/Umrandung/Muster/Textur soweit echt umgesetzt; Farbauswahl. A4/A5/Letter/eigene Millimetermaße und Hoch-/Querformat, Exportmaße korrekt. Vorlagen benennen/speichern/bearbeiten/duplizieren/löschen/favorisieren mit Vorschaugalerie; auf Dokument bzw. einzelne Seiten anwenden.
-- [x] Einstellungen dauerhaft: Standardschrift/-größe/-farbe/Papiertyp/-farbe/-format/-orientierung/-ränder/-zeilenabstand; Hell/Dunkel/Akzent/Dichte/Seitenleiste/Startansicht/optionale Tastenkürzel.
-- [x] Echter valider PDF-Export: einzelne/ausgewählte/alle Seiten, korrekte Dimensionen/Papier/Handschrift/Textpositionen/Farben/Formen/Bilder/Reihenfolge/Ränder/Seitenzahlen. GoodNotes-Import als PDF, kein proprietäres Projekt. PNG/JPEG mit Auflösung, Dateiname/Format/Seitenauswahl/Papiergröße/Bestätigung/Fehler im deutschen Dialog. Nur unterstützte Formate und keine leeren Downloads bei Fehlern.
-- [x] IndexedDB persistiert Dokumente/Seiten/Elemente/Vorlagen/Fonts/Glyphen; localStorage nur kleine Einstellungen. Sichtbarer entprellter Autosave „Speichert …“/„Alle Änderungen gespeichert“/„Speichern fehlgeschlagen“. Fehler/Browser-Speicherlimits behandeln, Aktualisieren/Wiederöffnen ohne Datenverlust, keine erfundene Cloudsync/Authentifizierung. Validierte Importe/Inhalte, keine unsichere HTML-Ausgabe/Client-Secrets/unötige Datensammlung, klare lokale Speicherung.
-- [x] Desktop/Tablet/Mobil funktionieren, Tastaturnavigation/Fokus/Labels/Kontrast/Touch, keine verdeckenden Werkzeugleisten. Effiziente Zeichnung/mehrseitige Dokumente/Exporte, Lade-/Leer-/Fehlerzustände/ungültige Eingaben/fehlende Zeichen/Überlauf/Datenverlust berücksichtigen.
-- [x] Build, Typprüfung, Funktionstests und ein unabhängiger read-only Integrationsprüfer. Kernablauf Font zeichnen/speichern/wieder öffnen/vorschauen; Dokument schreiben/formatieren/Papier/Seiten/umsortieren/speichern/wieder öffnen/PDF validieren/PNG/JPEG; Undo/Redo/Autosave/Kopieren/Löschen/Vorlagen/Fehlzeichen/Leer/ungültig/Exportfehler/Reload/Dunkel/Mobil. Erkannte Fehler beheben, keine wesentlichen TODOs als fertig ausgeben. Abschlussbericht mit ersetztem Code/neuen Modulen/Funktionen/Teilumsetzungen/Dependencies/Startbefehlen/Build-/Testresultaten/Grenzen.
+Stand: Qualitätsrunde vom 29.11.2026. Diese Liste beschreibt denselben Funktionsstand wie `README.md` und `ABSCHLUSSBERICHT.md`.
 
-## Ergebnisnachweise
+## Umgesetzt
 
-`pnpm check` und `pnpm build:static` erfolgreich; 25/25 Tests bestanden. Die Browserabläufe `tests/core-workflow.mjs` und `tests/edge-workflow.mjs` sind vollständig bestanden. Ein unabhängiger read-only Integrationsprüfer hat die Modulverbindungen geprüft; bestätigte Defekte wurden behoben. Echte OTF-Datei unabhängig mit FontTools gelesen; PDF mit 2 A4-Seiten sowie gemischtem A5-Querformat und 160 × 240 mm unabhängig mit `pdfinfo` nachgemessen; PNG/JPEG mit Pillow validiert. Mobile Kernbereiche bei 390 px ohne horizontales Dokumentüberlaufen geprüft.
+- [x] Modulare React-/TypeScript-Anwendung mit deutscher, zentraler Lokalisierung, austauschbarem Branding, Navigation (Übersicht, Schriften, Dokumente, Papier-Studio, Vorlagen, Abo, Einstellungen), mobiler Navigation, Hell/Dunkel, Akzentfarbe und Dichte.
+- [x] Übersicht mit zuletzt bearbeiteten Dokumenten, Handschriften, Lieblingspapieren, Hilfe, ehrlichen Leerzuständen und dezenter Sicherungserinnerung.
+- [x] Dokumente öffnen, umbenennen, duplizieren, mit Bestätigung löschen, exportieren, suchen, sortieren, favorisieren.
+- [x] Schriftstudio: 90 Zeichen in Gruppen, Zeichnen mit Maus/Touch/Stift (mit Druck), Strichradierer, Undo/Redo, Hilfslinien, bis zu 3 Varianten (tarifabhängig), echte OTF-Datei mit geschlossenen Konturen, Unicode-Zuordnung und Fehlzeichenanzeige.
+- [x] Blattfreier Dokumentgenerator: Text, Name, Handschrift, Farbe, Größe und Blatt; Text wird auf die Linien des Blatts gesetzt und auf Seiten verteilt.
+- [x] Mehrseitiger Editor: Elemente auswählen, verschieben, skalieren, formatieren, fixieren, duplizieren, löschen; Seiten hinzufügen, kopieren, löschen, umsortieren; Undo/Redo für alle diese Schritte; Gesamtübersicht.
+- [x] Sichtbarer Textüberlauf für jeden Textblock der Seite und manuelle Fortsetzung auf einer neuen Seite ohne Zeichenverlust.
+- [x] Papier-Studio mit drei Standardblättern und eigenen hochgeladenen Blättern (PNG/JPEG/WebP bis 8 MB) mit automatischer Rastererkennung.
+- [x] Export: GoodNotes (`.goodnotes`, ein Notizbuch pro Seite, eigene Handschrift als Tinte), PNG und JPEG in 96/150/300 dpi mit Seitenauswahl und Fehlermeldungen je Seite.
+- [x] Abo-Demo: Free, Pro (monatlich/jährlich), Lifetime (einmalig), Test-Checkout über Google Play (Test), Kreditkarte (Test) und PayPal (Test), Test-Belegnummer und Erfolgsseite, deutliche Kennzeichnung als Testmodus.
+- [x] Lokale Speicherung in IndexedDB (Arbeitsbereich) und localStorage (Einstellungen), entprelltes Autosave mit Statusanzeige, automatische Wiederholversuche, verständliche Fehlermeldungen, Neuaufbau abgebrochener Datenbankverbindungen, Warnung bei einem zweiten Tab.
+- [x] Versionierte, validierte Sicherungen: Prüfung vor dem Download, Bestätigung vor der Wiederherstellung, ungültige Dateien überschreiben nichts, Anzeige der letzten Sicherung.
+- [x] Typprüfung, 44 Modultests, Produktionsbuild und drei aktuelle Playwright-Abläufe (`tests/core-workflow.mjs`, `tests/edge-workflow.mjs`, `tests/production-check.mjs`).
 
-Die Übersicht zeigt ehrlich „Zuletzt bearbeitet“, weil die Dokumentzeit letzte Änderungen und nicht reine Öffnungsvorgänge misst. OTF enthält primäre Zeichenvarianten; zusätzliche Varianten erscheinen in der Schriftprobe, nicht im Dokumentexport. Dokumente nutzen manuelle Textfortsetzung statt automatischem seitenübergreifendem Fluss. PDFs sind rasterisiert. GoodNotes-Import ist als standardkonforme PDF vorgesehen; ein tatsächlicher Import in der GoodNotes-App war hier nicht prüfbar. Eigene Papierlayouts verwenden die angebotenen Papierparameter und freie Dokumentelemente, nicht einen separaten beliebigen Vorlagen-Layereditor.
+## Bewusst nicht vorhanden
 
-## Nicht implementierte, ausdrücklich optionale Erweiterungen
+Diese Punkte sind keine Fehler, sondern nicht implementierte Funktionen. Sie werden nirgends als vorhanden beschrieben.
 
-- [ ] Automatischer seitenübergreifender Textfluss und fortgeschrittene Textverkettung.
-- [ ] Kontextgesteuerte OpenType-Varianten/Ligaturen und Variantenmischung im Dokumenteditor und Dokumentexport.
-- [ ] Vektor-PDF bzw. auswählbarer PDF-Text, PDF-Import zum Bearbeiten und proprietäre GoodNotes-Projekte.
-- [ ] Beliebige mehrschichtige Papier-Vorlagenlayouts, frei wählbare Texturbilder/-transparenz.
-- [ ] Konten und geräteübergreifende Synchronisierung; diese wurden mangels Backend bewusst nicht vorgetäuscht.
+- [ ] PDF-Export (wurde entfernt). GoodNotes nutzt intern eine PDF-Papieranlage im Notizbuch, gibt sie aber nicht aus.
+- [ ] Automatischer seitenübergreifender Textfluss und verkettete Textblöcke.
+- [ ] Kontextabhängige OpenType-Varianten (`calt`), Ligaturen und Variantenwechsel innerhalb der OTF-Datei. Die OTF enthält je Zeichen eine Variante; der Variantenwechsel findet nur in Scriptly-Dokumenten statt. Umsetzung erfordert eine GSUB-Tabelle mit eigener Variantenlogik.
+- [ ] Werkzeugleiste zum Einfügen neuer Überschriften, Listen, Bilder und Formen im Editor (entfernt, siehe `docs/dokument-werkzeugleiste.md`).
+- [ ] Cloud-Synchronisierung und Benutzerkonten.
+- [ ] Echte Zahlungen. Der Tarif liegt nur in localStorage und ist keine Zahlungsbestätigung.
 
-## Ergänzung: blattfreier Dokumentgenerator
+## Offene Punkte und sinnvolle Erweiterungen
 
-- [x] Vor dem eigentlichen Blatt eine ruhige Eingabeseite für Text, Dokumentname, Handschrift, Schriftfarbe, Schriftgröße und Papierauswahl anzeigen.
-- [x] Beim Generieren den Text automatisch in Seiten aufteilen und bei linierten Papieren anhand des echten Papierabstands auf die Linien setzen; anschließend den Editor mit PDF-Export für GoodNotes öffnen.
+- [ ] Echtes Bezahlsystem: lokale Tarifspeicherung durch serverseitig geprüfte Kaufbelege ersetzen (Google Play Billing bzw. Zahlungsanbieter mit Webhook).
+- [ ] Tatsächlichen Import der `.goodnotes`-Dateien in aktuellen GoodNotes-Versionen auf iPad/Mac prüfen (separate Prüfung vorgesehen; hier nicht möglich).
+- [ ] GoodNotes-Export, nur Hinweis ohne Änderung: `goodnotes-export.ts` gibt die Zwischen-Canvas nicht explizit frei, und ein Fehler in `blob.arrayBuffer()` innerhalb von `canvasToJpeg` würde das Promise nicht ablehnen. Bei sehr vielen Seiten in 300 dpi kann das auf iPads mit knappem Canvas-Speicher relevant werden.
+- [ ] Mehrere Tabs: Es gibt eine Warnung, aber keine Zusammenführung. Eine echte Sperre (Web Locks API) oder ein Abgleich wäre robuster.
+- [ ] Editor-Leistung: Jede Änderung klont das ganze Dokument (auch eingebettete Bilder). Bei sehr großen Dokumenten wäre strukturelles Teilen der Seiten schneller.
+- [ ] Startbundle (`index-*.js`) liegt mit ca. 516 kB knapp über der Vite-Warnschwelle von 500 kB; weitere Aufteilung (z. B. Übersicht/Dokumente verzögert laden) möglich.
+- [ ] Server-Infrastruktur (Express, tRPC, AWS-SDK, MySQL, axios) enthält laut `pnpm audit` bekannte Schwachstellen. Sie wird von der statischen App nicht ausgeliefert; vor einer Aktivierung des Servers aktualisieren oder entfernen.
+- [ ] Einstellungen (Standardschrift, Darstellung, Tarif) sind nicht Teil der Sicherungsdatei.

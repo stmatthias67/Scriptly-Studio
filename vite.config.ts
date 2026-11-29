@@ -51,7 +51,9 @@ const plugins = [
   vitePluginPublicPlatformConfig(),
   react(),
   tailwindcss(),
-  jsxLocPlugin(),
+  // Source locations help while developing but would publish file paths in
+  // every element of the production build, so the plugin only runs in dev.
+  { ...jsxLocPlugin(), apply: "serve" as const },
   vitePluginSpaFallback(),
 ];
 

@@ -48,10 +48,12 @@ export const fontTexts = {
   eraserHint:
     "Der Radierer löscht nur, was unter dem Kreis liegt. Fahre langsam über die Stelle, die weg soll.",
   noCharactersYet: "Noch keine Zeichen gezeichnet",
-  limitTitle: "Zwei Handschriften sind im kostenlosen Plan enthalten",
+  limitTitle: "Eine Handschrift ist im kostenlosen Plan enthalten",
   limitDescription:
     "Mit Pro oder Lifetime legst du unbegrenzt viele Handschriften an. Deine bisherigen Schriften bleiben erhalten.",
   limitUpgrade: "Pläne ansehen",
+  variantPlanLimit:
+    "Im kostenlosen Plan gibt es eine Variante pro Buchstabe. Mit Pro zeichnest du bis zu drei, die sich im Text abwechseln.",
   penFine: "Fein",
   penMedium: "Mittel",
   penBold: "Kräftig",
@@ -60,6 +62,9 @@ export const fontTexts = {
   guideBase: "Grundlinie",
   guideBottom: "Unterlinie",
   guideWidth: "Breite",
+  viewSize: "Ansichtsgröße",
+  viewSizeHint:
+    "Ändert nur, wie groß Zeichenfläche und Schriftprobe hier angezeigt werden. Deine Buchstaben, die Stiftstärke und die Schrift im Dokument bleiben genau gleich.",
   hintCapital:
     "Großbuchstaben und Ziffern stehen auf der Grundlinie und reichen bis zur Oberlinie. Die blasse Vorlage zeigt die Größe.",
   hintAscender:

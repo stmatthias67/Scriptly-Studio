@@ -131,6 +131,55 @@ export function estimateTextLayout(
   };
 }
 
+let measuringContext: CanvasRenderingContext2D | null | undefined;
+
+/** One reusable 2D context for layout measurements outside of rendering. */
+function measureContext(): CanvasRenderingContext2D | null {
+  if (typeof document === "undefined") return null;
+  if (measuringContext === undefined)
+    measuringContext = document.createElement("canvas").getContext("2d");
+  return measuringContext;
+}
+
+const inlineSpace = /[^\S\n]/;
+
+/**
+ * Position in the original text right after the first `count` laid-out lines.
+ * Line texts collapse whitespace runs to single spaces and may break inside
+ * long words, so the original is walked character by character. Returns -1 if
+ * the lines do not match the text, in which case callers fall back safely.
+ */
+export function textOffsetAfterLines(
+  text: string,
+  lines: TextLine[],
+  count: number
+): number {
+  let position = 0;
+  for (const line of lines.slice(0, count)) {
+    for (const character of Array.from(line.text)) {
+      if (character === " ") {
+        while (position < text.length && inlineSpace.test(text[position]))
+          position += 1;
+        continue;
+      }
+      while (
+        position < text.length &&
+        !text.startsWith(character, position) &&
+        inlineSpace.test(text[position])
+      )
+        position += 1;
+      if (!text.startsWith(character, position)) return -1;
+      position += character.length;
+    }
+    if (line.paragraphEnd) {
+      while (position < text.length && inlineSpace.test(text[position]))
+        position += 1;
+      if (text[position] === "\n") position += 1;
+    }
+  }
+  return position;
+}
+
 /** Splits only at the renderer's plain-text paragraph/word boundaries for the continuation command. */
 export function splitTextForHeight(
   element: Pick<
@@ -157,15 +206,14 @@ export function splitTextForHeight(
     element.lineHeight,
     element.paragraphSpacing
   );
-  if (typeof document !== "undefined") {
-    const context = document.createElement("canvas").getContext("2d");
-    if (context)
-      layout.lines = textLines(
-        element.text,
-        element.width,
-        textMeasurer(context, element)
-      );
-  }
+  const context = measureContext();
+  // Same measurement and wrapping as the renderer, so the warning matches the page.
+  if (context)
+    layout.lines = textLines(
+      element.text,
+      Math.max(1, element.width),
+      textMeasurer(context, element)
+    );
   let usedHeight = 0;
   let maxLines = 0;
   for (const line of layout.lines) {
@@ -176,6 +224,14 @@ export function splitTextForHeight(
   }
   if (layout.lines.length <= maxLines)
     return { visible: element.text, overflow: "" };
+  const offset = textOffsetAfterLines(element.text, layout.lines, maxLines);
+  if (offset >= 0) {
+    // Cutting the original keeps every character, tab and double space intact.
+    const visible = element.text.slice(0, offset).trimEnd();
+    const overflow = element.text.slice(offset).replace(/^\s+/, "");
+    if (overflow) return { visible, overflow };
+    return { visible: element.text, overflow: "" };
+  }
   const before = layout.lines.slice(0, maxLines);
   const after = layout.lines.slice(maxLines);
   const join = (lines: TextLine[]) =>
