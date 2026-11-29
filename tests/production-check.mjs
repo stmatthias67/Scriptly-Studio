@@ -27,7 +27,11 @@ try {
     await new Promise(r => setTimeout(r, 200));
   }
   if (!ready) throw new Error("Produktions-Testserver nicht bereit.");
-  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  browser = await chromium.launch({
+    headless: true,
+    args: ["--no-sandbox"],
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
+  });
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1080 },
     acceptDownloads: true,

@@ -33,11 +33,21 @@ export const settingsText = {
   restore: "Sicherung wiederherstellen",
   restoring: "Wiederherstellung läuft …",
   backupDescription:
-    "Eine Sicherung enthält alle Dokumente, Zeichnungen und Papiervorlagen. Bewahre sie außerhalb dieses Browsers auf.",
+    "Eine Sicherung enthält alle Dokumente, Zeichnungen und Papiervorlagen, aber nicht diese Einstellungen. Bewahre sie außerhalb dieses Browsers auf, zum Beispiel in einem Cloud-Ordner oder auf einem USB-Stick.",
   backupSuccess: "Deine Sicherung wurde heruntergeladen.",
+  backupFailed:
+    "Die Sicherung konnte nicht erstellt werden. Der Arbeitsspeicher reicht möglicherweise nicht aus.",
+  backupUnrestorable:
+    "Achtung: Die heruntergeladene Datei enthält Werte, die beim Wiederherstellen abgelehnt würden ({place}). Bitte korrigiere diese Stelle und erstelle die Sicherung erneut.",
+  backupTooLargeForRestore:
+    "Die Sicherung ist größer als 30 MB und kann so nicht wiederhergestellt werden. Entferne große Bilder oder Blätter und sichere erneut.",
+  restoreWriteFailed:
+    "Die Sicherung ist gültig, konnte aber nicht in den Browserspeicher geschrieben werden. Deine bisherigen Daten sind unverändert.",
+  lastBackup: "Letzte Sicherung auf diesem Gerät: {date}",
+  noBackupYet: "Auf diesem Gerät wurde noch keine Sicherung heruntergeladen.",
   restoreSuccess: "Deine Sicherung wurde wiederhergestellt.",
   invalidBackup:
-    "Diese Datei ist keine gültige Scriptly-Sicherung oder enthält ungültige Daten.",
+    "Diese Datei ist keine gültige Scriptly-Sicherung oder enthält ungültige Daten. Deine bisherigen Daten sind unverändert.",
   largeBackup: "Die Sicherungsdatei darf höchstens 30 MB groß sein.",
   restoreConfirm:
     "Die Sicherung ersetzt alle lokalen Dokumente, Schriften und Vorlagen in diesem Browser. Bitte sichere vorher deinen aktuellen Stand. Wirklich wiederherstellen?",
@@ -50,7 +60,7 @@ export const settingsText = {
     "Der Browser hat dauerhafte Speicherung nicht zugesagt. Regelmäßige Sicherungen bleiben wichtig.",
   reset: "Standardeinstellungen wiederherstellen",
   resetConfirm:
-    "Darstellung und Dokumentstandards zurücksetzen? Deine Dokumente, Schriften und Vorlagen bleiben erhalten.",
+    "Darstellung und Dokumentstandards zurücksetzen? Dein Name, dein gewählter Tarif sowie deine Dokumente, Schriften und Vorlagen bleiben erhalten.",
   resetSuccess: "Standardeinstellungen wiederhergestellt.",
   localOnly: "Nur lokal · kein Cloud-Konto",
 };

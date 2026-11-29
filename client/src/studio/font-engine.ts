@@ -92,12 +92,31 @@ export function getFontFamily(fontId: string, variantIndex = 0): string {
   return variantIndex > 0 ? `${base}-v${variantIndex + 1}` : base;
 }
 
+function hasInk(strokes: Stroke[] | undefined): boolean {
+  return Boolean(strokes?.some(stroke => stroke.points?.some(validPoint)));
+}
+
+/**
+ * Strokes of the requested variant. If that variant is empty (for example the
+ * first one was cleared but a second one is drawn), the first variant with ink
+ * is used, so no drawn character is missing from the font file.
+ */
 function selectedStrokes(
   glyph: Glyph | undefined,
   variantIndex: number
 ): Stroke[] {
   if (!glyph?.variants?.length) return [];
-  return glyph.variants[variantIndex] ?? glyph.variants[0] ?? [];
+  const requested = glyph.variants[variantIndex];
+  if (hasInk(requested)) return requested;
+  return glyph.variants.find(hasInk) ?? requested ?? glyph.variants[0] ?? [];
+}
+
+/** Exactly one Unicode character that a font may map (no controls, no space). */
+function isMappableCharacter(character: string): boolean {
+  const characters = Array.from(character);
+  if (characters.length !== 1) return false;
+  const codePoint = character.codePointAt(0) ?? 0;
+  return codePoint > 32 && !(codePoint >= 0x7f && codePoint < 0xa0);
 }
 
 function validPoint(point: Point): point is Point {
@@ -332,19 +351,14 @@ export function buildFont(
   const metrics = getFontMetrics(settings);
   const glyphs: opentype.Glyph[] = [emptyNotdef()];
   const characters = Object.keys(project.glyphs ?? {})
-    .filter(
-      character =>
-        character !== " " &&
-        character.length > 0 &&
-        character.codePointAt(0) !== undefined
-    )
+    .filter(isMappableCharacter)
     .sort(
       (left, right) => (left.codePointAt(0) ?? 0) - (right.codePointAt(0) ?? 0)
     );
 
   for (const character of characters) {
     const strokes = selectedStrokes(project.glyphs[character], variantIndex);
-    if (!strokes.some(stroke => stroke.points?.some(validPoint))) continue;
+    if (!hasInk(strokes)) continue;
     const extent = inkExtent(strokes, settings);
     const path = pathForStrokes(strokes, settings, extent.shift);
     if (!path.commands.length) continue;

@@ -6,6 +6,8 @@ await fs.mkdir(root, { recursive: true });
 const browser = await chromium.launch({
   headless: true,
   args: ["--no-sandbox"],
+  // Optional: path to a preinstalled Chromium when the bundled one is missing.
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
 });
 const context = await browser.newContext({
   viewport: { width: 1440, height: 1080 },

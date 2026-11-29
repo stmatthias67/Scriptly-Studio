@@ -1,11 +1,17 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import {
-  backupJson,
-  validateBackup,
+  normalizeWorkspace,
   readWorkspace,
+  storageErrorKind,
   writeWorkspace,
 } from "./storage";
+import {
+  backupIsDue,
+  backupJson,
+  backupProblem,
+  validateBackup,
+} from "./backup";
 import {
   builtInTemplates,
   createPage,
@@ -75,5 +81,70 @@ describe("local workspace and backup", () => {
   it("handles an empty workspace with valid starter templates", () => {
     const data = { documents: [], fonts: [], templates: builtInTemplates };
     expect(validateBackup(JSON.parse(backupJson(data)))).toEqual(data);
+  });
+  it("accepts a backup with many pages, long strokes and wide line spacing", () => {
+    const data = workspace();
+    data.documents[0].pages = Array.from({ length: 250 }, () => createPage());
+    data.documents[0].pages[0].elements.push({
+      id: "t",
+      type: "text",
+      x: 10,
+      y: 10,
+      width: 300,
+      height: 400,
+      rotation: 0,
+      text: "Weite Linien",
+      fontId: "font-1",
+      fontSize: 12,
+      color: "#354c43",
+      bold: false,
+      italic: false,
+      align: "left",
+      lineHeight: 12.5,
+      letterSpacing: 0,
+      paragraphSpacing: 0,
+    });
+    const stroke = data.fonts[0].glyphs.A.variants[0][0];
+    stroke.points = Array.from({ length: 30000 }, (_, index) => ({
+      x: index % 400,
+      y: 200,
+    }));
+    expect(backupProblem(data)).toBeNull();
+    expect(
+      validateBackup(JSON.parse(backupJson(data))).documents[0].pages
+    ).toHaveLength(250);
+  });
+  it("names the place of a problem that would make a backup unrestorable", () => {
+    const data = workspace();
+    data.documents[0].pages[0].paper.width = 5000;
+    expect(backupProblem(data)).toContain("Meine Notizen");
+    expect(backupProblem(data)).toContain("Seite 1");
+  });
+  it("repairs structural gaps of stored workspaces without dropping data", () => {
+    const repaired = normalizeWorkspace({
+      documents: [{ id: "d", title: "X", pages: [{ id: "p", paper: {} }] }],
+    });
+    expect(repaired?.documents[0].pages[0].elements).toEqual([]);
+    expect(repaired?.fonts).toEqual([]);
+    expect(repaired?.templates).toEqual([]);
+    expect(normalizeWorkspace(undefined)).toBeUndefined();
+    expect(() => normalizeWorkspace("kaputt")).toThrow();
+  });
+  it("classifies storage errors", () => {
+    expect(
+      storageErrorKind(new DOMException("voll", "QuotaExceededError"))
+    ).toBe("quota");
+    expect(storageErrorKind(new DOMException("weg", "InvalidStateError"))).toBe(
+      "unavailable"
+    );
+    expect(storageErrorKind(new Error("x"))).toBe("unknown");
+  });
+  it("only reminds about backups when there is work and no recent backup", () => {
+    const empty = { documents: [], fonts: [], templates: builtInTemplates };
+    expect(backupIsDue(empty, undefined)).toBe(false);
+    const now = Date.now();
+    expect(backupIsDue(workspace(), undefined, now)).toBe(true);
+    expect(backupIsDue(workspace(), now - 2 * 86400000, now)).toBe(false);
+    expect(backupIsDue(workspace(), now - 20 * 86400000, now)).toBe(true);
   });
 });

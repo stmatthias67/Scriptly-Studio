@@ -2171,3 +2171,15 @@ select {
   font-size: 12px;
   gap: 6px;
 }
+.backup-reminder {
+  margin: 0 0 18px;
+}
+.backup-reminder .text-link {
+  display: inline;
+  font-size: inherit;
+  padding: 0;
+}
+.backup-last {
+  font-size: 12px;
+  opacity: 0.8;
+}

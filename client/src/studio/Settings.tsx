@@ -18,7 +18,15 @@ import { settingsText as t } from "./locales/settings";
 import { Field, NumberField } from "./components";
 import { PaperControls } from "./PaperControls";
 import { defaultSettings } from "./types";
-import { backupJson, validateBackup } from "./storage";
+import {
+  BACKUP_MAX_BYTES,
+  backupFileName,
+  backupJson,
+  backupProblem,
+  lastBackupAt,
+  rememberBackup,
+  validateBackup,
+} from "./backup";
 const accentColors = [
   { color: "#315c4c", name: "Waldgrün" },
   { color: "#725965", name: "Malve" },
@@ -31,6 +39,7 @@ export default function Settings() {
   const file = useRef<HTMLInputElement>(null);
   const [restoring, setRestoring] = useState(false);
   const [storage, setStorage] = useState("");
+  const [lastBackup, setLastBackup] = useState(lastBackupAt);
   useEffect(() => {
     navigator.storage
       ?.estimate()
@@ -42,30 +51,66 @@ export default function Settings() {
       .catch(() => {});
   }, [data]);
   function downloadBackup() {
-    const url = URL.createObjectURL(
-      new Blob([backupJson(data)], { type: "application/json" })
-    );
+    let json: string;
+    try {
+      json = backupJson(data);
+    } catch {
+      toast.error(t.backupFailed);
+      return;
+    }
+    // A backup that could not be restored later would only give false safety.
+    const problem = backupProblem(data);
+    const blob = new Blob([json], { type: "application/json" });
+    if (!blob.size) {
+      toast.error(t.backupFailed);
+      return;
+    }
+    const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `Scriptly-Sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.download = backupFileName();
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
     anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    toast.success(t.backupSuccess);
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    if (problem) {
+      toast.error(t.backupUnrestorable.replace("{place}", problem), {
+        duration: 15000,
+      });
+      return;
+    }
+    rememberBackup();
+    setLastBackup(lastBackupAt());
+    if (blob.size > BACKUP_MAX_BYTES)
+      toast.warning(t.backupTooLargeForRestore, { duration: 15000 });
+    else toast.success(t.backupSuccess);
   }
   async function restoreBackup(input: File | undefined) {
     if (!input) return;
-    if (input.size > 30 * 1024 * 1024) {
+    if (input.size > BACKUP_MAX_BYTES) {
       toast.error(t.largeBackup);
+      if (file.current) file.current.value = "";
       return;
     }
     setRestoring(true);
     try {
-      const restored = validateBackup(JSON.parse(await input.text()));
+      let restored;
+      try {
+        // Everything is checked before anything local is touched.
+        restored = validateBackup(JSON.parse(await input.text()));
+      } catch {
+        toast.error(t.invalidBackup);
+        return;
+      }
       if (!confirm(t.restoreConfirm)) return;
-      await replaceData(restored);
+      try {
+        await replaceData(restored);
+      } catch {
+        toast.error(t.restoreWriteFailed);
+        return;
+      }
       toast.success(t.restoreSuccess);
-    } catch {
-      toast.error(t.invalidBackup);
     } finally {
       setRestoring(false);
       if (file.current) file.current.value = "";
@@ -289,7 +334,14 @@ export default function Settings() {
             className="btn secondary"
             onClick={() => {
               if (confirm(t.resetConfirm)) {
-                updateSettings(structuredClone(defaultSettings));
+                // Only appearance and document defaults are reset: the name and
+                // the demo plan chosen in the test checkout stay as they are.
+                updateSettings({
+                  ...structuredClone(defaultSettings),
+                  name: settings.name,
+                  plan: settings.plan,
+                  planCycle: settings.planCycle,
+                });
                 toast.success(t.resetSuccess);
               }
             }}
@@ -308,6 +360,17 @@ export default function Settings() {
             <div className="privacy-rule" />
             <h3>Eine Kopie für alle Fälle.</h3>
             <p>{t.backupDescription}</p>
+            <p className="backup-last" data-testid="last-backup">
+              {lastBackup
+                ? t.lastBackup.replace(
+                    "{date}",
+                    new Date(lastBackup).toLocaleString("de-DE", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })
+                  )
+                : t.noBackupYet}
+            </p>
             <button className="btn primary" onClick={downloadBackup}>
               <Download size={16} />
               {t.backup}

@@ -23,7 +23,7 @@ import {
   type StudioDocument,
   type StudioSettings,
 } from "./types";
-import { readWorkspace, writeWorkspace } from "./storage";
+import { readWorkspace, storageErrorKind, writeWorkspace } from "./storage";
 import { de, appCopy as c } from "./locales/app";
 
 type SaveStatus = "saving" | "saved" | "error";
@@ -35,6 +35,8 @@ interface StudioContextValue {
   saveStatus: SaveStatus;
   retryLoad: () => void;
   flushSave: () => Promise<void>;
+  /** Manual retry after a failed save; restarts the automatic retries. */
+  retrySave: () => void;
   updateSettings: (patch: Partial<StudioSettings>) => void;
   createDocument: (paper?: PaperSettings) => StudioDocument;
   updateDocument: (doc: StudioDocument) => void;
@@ -47,6 +49,9 @@ interface StudioContextValue {
   deleteTemplate: (id: string) => void;
   replaceData: (data: StudioData) => Promise<void>;
 }
+/** Pauses before automatic save retries; afterwards only manual retries. */
+const SAVE_RETRY_DELAYS = [2000, 5000, 15000, 30000];
+const TAB_CHANNEL = "scriptly-studio";
 const Context = createContext<StudioContextValue | null>(null);
 const initialData = (): StudioData => ({
   documents: [],
@@ -87,7 +92,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const dirty = useRef(false);
   const generation = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined
+  );
+  const retryCount = useRef(0);
+  const failed = useRef(false);
+  const flushRef = useRef<() => Promise<void>>(async () => {});
+  const settingsRef = useRef(settings);
+  const tabId = useRef(uid());
+  const channel = useRef<BroadcastChannel | undefined>(undefined);
   dataRef.current = data;
+  settingsRef.current = settings;
   useEffect(() => {
     let live = true;
     setLoadError(false);
@@ -125,16 +140,83 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     queue.current = write;
     try {
       await write;
+      retryCount.current = 0;
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+      if (failed.current) {
+        failed.current = false;
+        toast.dismiss("save-error");
+        toast.success(c.saveRecovered);
+      }
+      try {
+        channel.current?.postMessage({ type: "saved", tab: tabId.current });
+      } catch {
+        // Other tabs are only informed when the browser supports it.
+      }
       if (revision === generation.current) {
         dirty.current = false;
         setSaveStatus("saved");
       }
     } catch (error) {
+      failed.current = true;
       setSaveStatus("error");
-      toast.error(c.backupStorageError);
+      const kind = storageErrorKind(error);
+      const delay = SAVE_RETRY_DELAYS[retryCount.current];
+      retryCount.current += 1;
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+      if (delay !== undefined)
+        retryTimer.current = setTimeout(() => {
+          if (dirty.current) void flushRef.current().catch(() => {});
+        }, delay);
+      const reason =
+        kind === "quota"
+          ? c.saveErrorQuota
+          : kind === "unavailable"
+            ? c.saveErrorUnavailable
+            : c.backupStorageError;
+      // One persistent message instead of a new one after every keystroke.
+      toast.error(reason, {
+        id: "save-error",
+        description: delay !== undefined ? c.saveRetrying : c.saveRetryManual,
+        duration: Infinity,
+        action: {
+          label: c.retry,
+          onClick: () => {
+            retryCount.current = 0;
+            void flushRef.current().catch(() => {});
+          },
+        },
+      });
       throw error;
     }
   }, []);
+  flushRef.current = flushSave;
+  const retrySave = useCallback(() => {
+    retryCount.current = 0;
+    void flushSave().catch(() => {});
+  }, [flushSave]);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const tabs = new BroadcastChannel(TAB_CHANNEL);
+    channel.current = tabs;
+    tabs.onmessage = event => {
+      if (event.data?.type === "saved" && event.data.tab !== tabId.current)
+        toast.warning(c.otherTabSaved, {
+          id: "other-tab",
+          duration: Infinity,
+          action: { label: c.reloadPage, onClick: () => location.reload() },
+        });
+    };
+    return () => {
+      tabs.close();
+      channel.current = undefined;
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+    },
+    []
+  );
   useEffect(() => {
     if (!loaded || !dirty.current) return;
     setSaveStatus("saving");
@@ -201,7 +283,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setData(next);
   }
   function updateSettings(patch: Partial<StudioSettings>) {
-    const next = { ...settings, ...patch };
+    // Read the latest value, so two quick updates never undo each other.
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
     setSettings(next);
     try {
       localStorage.setItem("scriptly-settings", JSON.stringify(next));
@@ -288,6 +372,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     if (timer.current) clearTimeout(timer.current);
     await queue.current.catch(() => {});
     await writeWorkspace(next);
+    try {
+      channel.current?.postMessage({ type: "saved", tab: tabId.current });
+    } catch {
+      // see flushSave
+    }
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryCount.current = 0;
+    if (failed.current) {
+      failed.current = false;
+      toast.dismiss("save-error");
+    }
     dataRef.current = next;
     dirty.current = false;
     generation.current += 1;
@@ -304,6 +399,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         saveStatus,
         retryLoad: () => setLoadAttempt(v => v + 1),
         flushSave,
+        retrySave,
         updateSettings,
         createDocument,
         updateDocument,

@@ -10,6 +10,7 @@ import {
   variantForOccurrence,
 } from "./font-engine";
 import type { FontProject } from "./types";
+import { fontCharacterGroups } from "./locales/fonts";
 
 const baseProject = (glyphs: FontProject["glyphs"]): FontProject => ({
   id: "font-test-id",
@@ -223,5 +224,88 @@ describe("font-engine", () => {
     expect(variantForOccurrence(project, "A", 0, 2)).toBe(2);
     expect(variantFontCount(project)).toBe(3);
     expect(variantFontCount(baseProject({ C: { variants: [ink] } }))).toBe(1);
+  });
+  it("maps every character of the drawing groups and keeps glyphs inside the metrics", () => {
+    const characters = fontCharacterGroups.flatMap(group => group.characters);
+    const glyphs: FontProject["glyphs"] = {};
+    characters.forEach((character, index) => {
+      glyphs[character] = {
+        variants: [
+          [
+            {
+              width: 8,
+              points: [
+                { x: 60 + (index % 5) * 20, y: 120 },
+                { x: 200, y: 300 },
+                { x: 340, y: 380 },
+              ],
+            },
+          ],
+        ],
+      };
+    });
+    const parsed = opentype.parse(
+      buildFont(baseProject(glyphs)).toArrayBuffer()
+    );
+    for (const character of characters) {
+      const glyph = parsed.charToGlyph(character);
+      expect(glyph.index, character).toBeGreaterThan(0);
+      expect(glyph.unicode).toBe(character.codePointAt(0));
+      expect(glyph.advanceWidth ?? 0).toBeGreaterThan(0);
+      const box = glyph.getBoundingBox();
+      expect(box.x1).toBeGreaterThanOrEqual(0);
+      expect(box.y2).toBeLessThanOrEqual(parsed.ascender);
+      expect(box.y1).toBeGreaterThanOrEqual(parsed.descender);
+    }
+    expect(parsed.charToGlyph(" ").advanceWidth).toBeGreaterThan(0);
+  });
+
+  it("keeps a character whose first variant is empty but a later one is drawn", () => {
+    const parsed = opentype.parse(
+      buildFont(
+        baseProject({
+          B: {
+            variants: [
+              [],
+              [
+                {
+                  width: 6,
+                  points: [
+                    { x: 100, y: 100 },
+                    { x: 120, y: 300 },
+                  ],
+                },
+              ],
+            ],
+          },
+        })
+      ).toArrayBuffer()
+    );
+    expect(parsed.charToGlyph("B").index).toBeGreaterThan(0);
+    expect(parsed.charToGlyph("B").path.commands.length).toBeGreaterThan(0);
+  });
+
+  it("ignores keys that are not exactly one printable character", () => {
+    const stroke = [
+      {
+        width: 6,
+        points: [
+          { x: 100, y: 100 },
+          { x: 120, y: 300 },
+        ],
+      },
+    ];
+    const parsed = opentype.parse(
+      buildFont(
+        baseProject({
+          ab: { variants: [stroke] },
+          "\u0007": { variants: [stroke] },
+          C: { variants: [stroke] },
+        })
+      ).toArrayBuffer()
+    );
+    expect(parsed.charToGlyph("C").index).toBeGreaterThan(0);
+    // .notdef, C and space only.
+    expect(parsed.glyphs.length).toBe(3);
   });
 });

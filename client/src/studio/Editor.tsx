@@ -77,6 +77,32 @@ type Gesture = {
 };
 
 const clone = <T,>(value: T): T => structuredClone(value);
+
+/** Element geometry limits; the same ranges are accepted when a backup is restored. */
+const GEOMETRY_LIMITS = {
+  x: [-3000, 3000],
+  y: [-3000, 3000],
+  width: [1, 3000],
+  height: [1, 5000],
+  rotation: [-360, 360],
+} as const;
+
+function clampGeometry(patch: Partial<PageElement>): Partial<PageElement> {
+  const next = { ...patch };
+  for (const key of Object.keys(GEOMETRY_LIMITS) as Array<
+    keyof typeof GEOMETRY_LIMITS
+  >) {
+    const value = next[key];
+    if (value === undefined) continue;
+    const [min, max] = GEOMETRY_LIMITS[key];
+    next[key] = Number.isFinite(value)
+      ? Math.min(max, Math.max(min, value))
+      : min > 0
+        ? min
+        : 0;
+  }
+  return next;
+}
 const limitHistory = <T,>(history: T[]) => history.slice(-60);
 
 function numeric(
@@ -113,7 +139,7 @@ export default function Editor({ documentId }: { documentId: string }) {
   const [redoHistory, setRedoHistory] = useState<StudioDocument[]>([]);
   const [titleDraft, setTitleDraft] = useState(document?.title ?? "");
   const [textDraft, setTextDraft] = useState("");
-  const [, setFontRevision] = useState(0);
+  const [fontRevision, setFontRevision] = useState(0);
   useEffect(() => {
     let active = true;
     void loadFontVariants(data.fonts)
@@ -129,6 +155,8 @@ export default function Editor({ documentId }: { documentId: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const documentRef = useRef(document);
   const gestureRef = useRef<Gesture | null>(null);
+  /** State before a text field was focused; only recorded once something changes. */
+  const pendingSnapshot = useRef<StudioDocument | null>(null);
 
   documentRef.current = document;
   const currentPage =
@@ -165,6 +193,20 @@ export default function Editor({ documentId }: { documentId: string }) {
     setRedoHistory([]);
   }, []);
 
+  const beginFieldEdit = useCallback(() => {
+    pendingSnapshot.current = documentRef.current
+      ? clone(documentRef.current)
+      : null;
+  }, []);
+
+  const commitFieldSnapshot = useCallback(() => {
+    const snapshot = pendingSnapshot.current;
+    if (!snapshot) return;
+    pendingSnapshot.current = null;
+    setUndoHistory(history => limitHistory([...history, snapshot]));
+    setRedoHistory([]);
+  }, []);
+
   const mutateDocument = useCallback(
     (recipe: (draft: StudioDocument) => void, record = true) => {
       const current = documentRef.current;
@@ -185,7 +227,7 @@ export default function Editor({ documentId }: { documentId: string }) {
             element => element.id === elementId
           );
           if (target) {
-            Object.assign(target, patch);
+            Object.assign(target, clampGeometry(patch));
             break;
           }
         }
@@ -319,6 +361,7 @@ export default function Editor({ documentId }: { documentId: string }) {
   const continueText = () => {
     if (!selectedElement || selectedElement.type !== "text" || !currentPage)
       return;
+    if (pageLimitReached()) return;
     const split = splitTextForHeight(selectedElement);
     if (!split.overflow) {
       toast.message(t.continuationFailed);
@@ -438,9 +481,10 @@ export default function Editor({ documentId }: { documentId: string }) {
       setTitleDraft(document?.title ?? "");
       return;
     }
+    // The change itself was already recorded when typing started.
     mutateDocument(draft => {
       draft.title = titleDraft.trim().slice(0, 100);
-    });
+    }, false);
   };
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -482,6 +526,20 @@ export default function Editor({ documentId }: { documentId: string }) {
     selectedElement?.type === "text"
       ? splitTextForHeight(selectedElement).overflow
       : "";
+  // Every text block on the page is checked, not only the selected one.
+  const overflowingIds = useMemo(() => {
+    void fontRevision;
+    return new Set(
+      (currentPage?.elements ?? [])
+        .filter(
+          element =>
+            element.type === "text" &&
+            element.text &&
+            splitTextForHeight(element).overflow
+        )
+        .map(element => element.id)
+    );
+  }, [currentPage, fontRevision]);
 
   if (!document || !currentPage) {
     return (
@@ -527,16 +585,21 @@ export default function Editor({ documentId }: { documentId: string }) {
           <span className="sr-only">{t.changeTitle}</span>
           <input
             value={titleDraft}
-            onFocus={saveSnapshot}
+            onFocus={beginFieldEdit}
             onChange={event => {
               const value = event.target.value;
               setTitleDraft(value);
-              if (value.trim())
+              if (value.trim()) {
+                commitFieldSnapshot();
                 mutateDocument(draft => {
                   draft.title = value.slice(0, 100);
                 }, false);
+              }
             }}
-            onBlur={saveTitle}
+            onBlur={() => {
+              pendingSnapshot.current = null;
+              saveTitle();
+            }}
             onKeyDown={event => {
               if (event.key === "Enter") event.currentTarget.blur();
             }}
@@ -612,6 +675,7 @@ export default function Editor({ documentId }: { documentId: string }) {
                     page={page}
                     fonts={data.fonts}
                     pageNumber={index + 1}
+                    delay={250}
                   />
                   <span>
                     {t.page} {index + 1}
@@ -714,7 +778,7 @@ export default function Editor({ documentId }: { documentId: string }) {
                   {currentPage.elements.map(element => (
                     <div
                       key={element.id}
-                      className={`canvas-element ${selectedElementId === element.id ? "selected" : ""} type-${element.type} ${element.locked ? "locked" : ""}`}
+                      className={`canvas-element ${selectedElementId === element.id ? "selected" : ""} type-${element.type} ${element.locked ? "locked" : ""} ${overflowingIds.has(element.id) ? "overflowing" : ""}`}
                       style={{
                         left: `${(element.x / pageBase.width) * 100}%`,
                         top: `${(element.y / pageBase.height) * 100}%`,
@@ -745,6 +809,15 @@ export default function Editor({ documentId }: { documentId: string }) {
                           ? element.text.slice(0, 34) || t.text
                           : elementLabels[element.type]}
                       </span>
+                      {overflowingIds.has(element.id) && (
+                        <span
+                          className="overflow-badge"
+                          title={t.overflowBadge}
+                          aria-label={t.overflowBadge}
+                        >
+                          {t.overflowShort}
+                        </span>
+                      )}
                       {selectedElementId === element.id && !element.locked && (
                         <button
                           type="button"
@@ -839,8 +912,9 @@ export default function Editor({ documentId }: { documentId: string }) {
                       <textarea
                         aria-label={t.textContent}
                         value={textDraft}
-                        onFocus={saveSnapshot}
+                        onFocus={beginFieldEdit}
                         onChange={event => {
+                          commitFieldSnapshot();
                           setTextDraft(event.target.value);
                           updateElement(
                             selectedElement.id,
@@ -848,7 +922,10 @@ export default function Editor({ documentId }: { documentId: string }) {
                             false
                           );
                         }}
-                        onBlur={applyText}
+                        onBlur={() => {
+                          pendingSnapshot.current = null;
+                          applyText();
+                        }}
                         rows={5}
                         maxLength={100000}
                       />
@@ -891,7 +968,15 @@ export default function Editor({ documentId }: { documentId: string }) {
                     )}
                     {overflow && (
                       <div className="overflow-warning">
-                        <p>{t.overflow}</p>
+                        <p>
+                          {t.overflow}{" "}
+                          {t.overflowHidden.replace(
+                            "{count}",
+                            String(
+                              Array.from(overflow.replace(/\s+/g, "")).length
+                            )
+                          )}
+                        </p>
                         <button
                           className="btn secondary small"
                           onClick={continueText}

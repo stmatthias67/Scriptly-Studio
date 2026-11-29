@@ -79,6 +79,10 @@ export const editorText = {
   missingGlyphs:
     "Für diese Zeichen fehlen gezeichnete Glyphen. Sie werden in Caveat dargestellt:",
   overflow: "Dieser Text passt nicht vollständig in den Block.",
+  overflowHidden:
+    "Etwa {count} Zeichen sind auf der Seite nicht sichtbar. Vergrößere den Block oder setze den Text auf einer neuen Seite fort.",
+  overflowBadge: "Text passt nicht vollständig in diesen Block",
+  overflowShort: "Überlauf",
   continueOnNext: "Auf neuer Seite fortsetzen",
   continuationFailed: "Der Text passt bereits in den gewählten Block.",
   paper: "Papier dieser Seite",
@@ -110,6 +114,11 @@ export const editorText = {
   exportFailed:
     "Der Export ist fehlgeschlagen. Bitte prüfe Seiten und Auflösung und versuche es erneut.",
   invalidPages: "Bitte gib gültige Seitennummern ein.",
+  imageEncodeFailed:
+    "Das Bild konnte nicht erzeugt werden. Der Arbeitsspeicher reicht möglicherweise nicht aus; wähle eine kleinere Auflösung oder weniger Seiten.",
+  pageExportFailed: "Seite {page} konnte nicht exportiert werden.",
+  pagesAlreadySaved:
+    "Die {count} Seite(n) davor wurden bereits heruntergeladen.",
   filenameRequired: "Bitte gib einen Dateinamen ein.",
   resolutionTooHigh:
     "Diese Auflösung ist für das Papierformat zu hoch. Wähle bitte eine kleinere Auflösung.",

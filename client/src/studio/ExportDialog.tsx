@@ -95,14 +95,45 @@ function ensureRenderable(
   }
 }
 
-function downloadDataUrl(dataUrl: string, fileName: string): void {
+/** Encodes a canvas without the large base64 copy a data URL would need. */
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob(
+        blob =>
+          blob && blob.size > 0
+            ? resolve(blob)
+            : reject(new Error(t.imageEncodeFailed)),
+        type,
+        quality
+      );
+    } catch {
+      reject(new Error(t.imageEncodeFailed));
+    }
+  });
+}
+
+/** Frees the pixel memory of a canvas right away instead of waiting for GC. */
+export function releaseCanvas(canvas: HTMLCanvasElement | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function downloadImageBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
   const link = window.document.createElement("a");
-  link.href = dataUrl;
+  link.href = url;
   link.download = fileName;
   link.style.display = "none";
   window.document.body.appendChild(link);
   link.click();
   link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 function downloadBlob(blob: Blob, name: string) {
@@ -180,20 +211,50 @@ async function exportImages(
 ): Promise<void> {
   ensureRenderable(document, indexes, dpi);
   const extension = format === "jpeg" ? "jpg" : "png";
+  const mime = format === "jpeg" ? "image/jpeg" : "image/png";
   const prefix = sanitizeFilename(filename);
+  const digits = Math.max(2, String(document.pages.length).length);
+  // Pages are rendered, encoded and handed over one at a time, so only one
+  // full-resolution page is ever held in memory.
   for (let position = 0; position < indexes.length; position += 1) {
     const index = indexes[position];
     onProgress?.(position + 1, indexes.length);
-    const canvas = await renderPage(
-      document.pages[index],
-      fonts,
-      dpi / 96,
-      index + 1
+    let canvas: HTMLCanvasElement | undefined;
+    let blob: Blob;
+    try {
+      canvas = await renderPage(
+        document.pages[index],
+        fonts,
+        dpi / 96,
+        index + 1
+      );
+      blob = await canvasToBlob(
+        canvas,
+        mime,
+        format === "jpeg" ? 0.92 : undefined
+      );
+    } catch (reason) {
+      const detail =
+        reason instanceof Error && reason.message
+          ? reason.message
+          : t.exportFailed;
+      const done =
+        position > 0
+          ? ` ${t.pagesAlreadySaved.replace("{count}", String(position))}`
+          : "";
+      throw new Error(
+        `${t.pageExportFailed.replace("{page}", String(index + 1))} ${detail}${done}`
+      );
+    } finally {
+      releaseCanvas(canvas);
+    }
+    downloadImageBlob(
+      blob,
+      `${prefix}-seite-${String(index + 1).padStart(digits, "0")}.${extension}`
     );
-    downloadDataUrl(
-      canvas.toDataURL(format === "jpeg" ? "image/jpeg" : "image/png", 0.92),
-      `${prefix}-seite-${String(index + 1).padStart(2, "0")}.${extension}`
-    );
+    // Browsers drop rapid consecutive downloads; give each one a moment.
+    if (position < indexes.length - 1)
+      await new Promise(resolve => window.setTimeout(resolve, 400));
   }
 }
 
