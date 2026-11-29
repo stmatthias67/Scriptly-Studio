@@ -1,33 +1,126 @@
-# Scriptly Studio – Abschlussbericht
+# Scriptly Studio – Abschlussbericht der Qualitätsrunde
 
-## Ausgangslage und ersetzter Code
+Stand: 29.11.2026, Branch `claude/magical-thompson-dp1dkf`, Ausgangsstand `bbe5cbe`.
 
-Im zugänglichen Projektbereich lag kein Quellcode der früheren Scriptly-Anwendung vor. Deshalb wurde eine neue lauffähige Umsetzung aufgebaut, nicht ein unbekannter alter Projektstand verändert. Die bereitgestellte Beispieloberfläche mit `Home`, `ComponentShowcase`, alten Dashboard-, Chat-, Karten- und Dialogkomponenten wurde entfernt. React-Einstieg, App-Navigation, Hauptstyles und Fehlerseite wurden neu umgesetzt. Vite, TypeScript, bestehende UI-Bibliotheken und die vorbereitete Server-Infrastruktur blieben erhalten. Das Studio selbst arbeitet ohne Backend oder Anmeldung.
+Ziel dieser Runde war Zuverlässigkeit, nicht neue Funktionen. Das bestehende Design, die Benutzerführung und alle funktionierenden Funktionen sind erhalten. Es wurden keine neuen Abhängigkeiten installiert; `zod` wurde innerhalb der Hauptversion 4 aktualisiert (Sicherheitshinweis, siehe B).
 
-## Neue Module und Funktionen
+Vorgehen: Projektstruktur, Dokumentation und alle Studio-Module gelesen; Ausgangsmessung mit `pnpm check`, `pnpm test` (34/34) und `pnpm build:static` (grün); die drei Playwright-Abläufe gegen den Ausgangsstand ausgeführt. Dabei zeigte sich, dass sie bereits vorher scheiterten, weil sie die entfernte Werkzeugleiste und den entfernten PDF-Export bedienten.
 
-Die Anwendung ist in `client/src/studio/` aufgeteilt: Datenmodelle, IndexedDB-Speicherung, Zustand/Autosave, Übersicht, Dokumentensammlung, Zeichenstudio, echte OTF-Erzeugung, mehrseitiger Editor, gemeinsamer Seitenrenderer, PDF-/Bildexport, Papierstudio, Vorlagen und Einstellungen. Deutsche Texte liegen in zentralen Sprachmodulen. Die Oberfläche bietet mobile Navigation, Hell/Dunkel, Akzentfarbe, Dichte, Seitenleistenverhalten und Dokumentstandards.
+## A. Behobene Probleme
 
-Der Kern ist funktional: 90 Zeichenslots einschließlich Umlauten und ß; Maus-/Touch-/Stiftzeichnung, Stärke, Strichradierer, Undo/Redo, Hilfslinien, individuelle Bearbeitung, Schriftmetriken, Zeichenvarianten und installierbare OTF-Dateien. Dokumente unterstützen mehrere Seiten, Textblöcke, Überschriften, Listen, Checklisten, Bilder und Formen, Auswahl, Verschieben, Skalieren, Formatieren und Seitenverwaltung. Elf Papiertypen, A4/A5/Letter/eigene Millimetermaße, Farb- und Rasterdetails, Kopf-/Fußzeilen, Textur und Seitennummern sind integriert. Vorlagen und Dokumente lassen sich verwalten, duplizieren, favorisieren und mit Bestätigung löschen. Lokales Autosave, geprüfte Sicherungen und Wiederherstellung sind implementiert.
+| # | Problem (vorher) | Auswirkung | Behebung | Dateien |
+| --- | --- | --- | --- | --- |
+| 1 | Die Prüfregeln für Sicherungen waren enger als das, was die App selbst erzeugt: höchstens 200 Seiten (Pro hat kein Seitenlimit, der Generator kann mehr erzeugen), Zeilenhöhe höchstens 5 (Generator setzt bei weiten Linien und kleiner Schrift höhere Faktoren), 500 Striche je Zeichen, 20 000 Punkte je Strich, 100 Schriften. | Eine korrekt heruntergeladene Sicherung konnte beim Wiederherstellen vollständig abgelehnt werden. | Grenzen über die App-Grenzen angehoben; jede Sicherung wird vor dem Download geprüft und meldet eine Fundstelle, falls sie nicht wiederherstellbar wäre. | `backup.ts`, `Settings.tsx` |
+| 2 | Verschieben und Skalieren per Maus hatte keine Obergrenze. | Werte außerhalb der Sicherungsgrenzen machten Sicherungen unbrauchbar. | Position, Größe und Rotation werden bei jeder Änderung auf die Sicherungsgrenzen begrenzt. | `Editor.tsx` |
+| 3 | Bei einem Speicherfehler erschien nach jeder Eingabe eine neue Fehlermeldung, ohne automatischen Wiederholversuch und ohne Unterscheidung der Ursache. | Meldungsflut; Änderungen blieben ungespeichert, bis jemand von Hand neu versuchte. | Eine einzige, dauerhafte Meldung mit Ursache (voll / nicht erreichbar / allgemein) und „Erneut versuchen“; automatische Wiederholung nach 2, 5, 15 und 30 s; Erfolgsmeldung nach Behebung. | `store.tsx`, `storage.ts`, `locales/app.ts`, `App.tsx` |
+| 4 | Schloss der Browser die IndexedDB-Verbindung unerwartet, blieb die tote Verbindung zwischengespeichert. | Alle weiteren Speicherungen scheiterten bis zum Neuladen. | Verbindung wird bei `terminated`/`blocking` verworfen und bei Verbindungsfehlern einmal neu aufgebaut. | `storage.ts` |
+| 5 | Ein gespeicherter Arbeitsbereich mit fehlenden Teilstrukturen (z. B. ohne `elements`) brachte die Oberfläche zum Absturz. | Startfehler. | Lücken werden beim Laden ergänzt, ohne etwas zu verwerfen; ein unlesbarer Inhalt zeigt die Fehleransicht, statt durch ein leeres Atelier überschrieben zu werden. | `storage.ts` |
+| 6 | Bei der Wiederherstellung meldete ein Schreibfehler fälschlich „keine gültige Sicherung“. | Irreführende Meldung. | Ungültige Datei und Schreibfehler werden getrennt gemeldet; beide lassen die bestehenden Daten unverändert. | `Settings.tsx`, `locales/settings.ts` |
+| 7 | „Standardeinstellungen wiederherstellen“ setzte auch den Namen und den gewählten Demo-Tarif auf Free zurück, obwohl der Dialog nur Darstellung und Dokumentstandards nennt. | Testkauf ging verloren. | Name, Tarif und Abrechnungszyklus bleiben erhalten. Die Abo-Logik selbst ist unverändert. | `Settings.tsx`, `locales/settings.ts` |
+| 8 | Zwei schnelle Einstellungsänderungen konnten sich gegenseitig überschreiben (veralteter Zustand im Closure). | Einstellungen gingen verloren. | Änderungen bauen auf dem jeweils aktuellen Stand auf. | `store.tsx` |
+| 9 | Schon das bloße Anklicken des Textfelds oder des Titels legte einen Undo-Schritt an und löschte die Redo-Historie. | Redo war nach einem Klick ins Textfeld verloren; leere Undo-Schritte. | Der Undo-Schritt wird erst beim ersten tatsächlichen Tippen angelegt. | `Editor.tsx` |
+| 10 | Beim Verlassen des Titelfelds wurde ein zweiter Undo-Schritt angelegt. | Doppelter Undo-Schritt. | Abschluss ohne zusätzlichen Schritt. | `Editor.tsx` |
+| 11 | „Auf neuer Seite fortsetzen“ setzte den Text aus Zeilen neu zusammen. | In lange, umbrochene Wörter wurden Leerzeichen eingefügt; Tabs und doppelte Leerzeichen gingen verloren. | Der Originaltext wird an der berechneten Stelle geschnitten; kein Zeichen geht verloren oder kommt hinzu. | `render.ts` |
+| 12 | „Auf neuer Seite fortsetzen“ prüfte das Seitenlimit des Tarifs nicht. | Free-Limit von 3 Seiten ließ sich umgehen. | Dieselbe Prüfung wie beim Hinzufügen einer Seite. Tarifstruktur und Grenzen sind unverändert. | `Editor.tsx` |
+| 13 | Überlauf wurde nur für den ausgewählten Block angezeigt, ohne Umfang. | Überlaufender Text auf anderen Blöcken blieb unbemerkt. | Jeder überlaufende Textblock der Seite ist auf dem Blatt markiert; der Hinweis nennt die Zahl nicht sichtbarer Zeichen. | `Editor.tsx`, `Editor.css`, `locales/editor.ts` |
+| 14 | Der Editor behielt Undo-Historie und Zustand beim Wechsel zwischen Dokumenten über dieselbe Route. | Undo hätte ein fremdes Dokument zurückschreiben können. | Editor wird pro Dokument neu aufgebaut. | `App.tsx` |
+| 15 | PNG/JPEG wurden als Data-URL erzeugt, Seiten ohne Pause heruntergeladen, Canvas nicht freigegeben. | Hoher Speicherbedarf bei 300 dpi und vielen Seiten; Browser verwerfen schnelle Folge-Downloads; Fehler ohne Seitenangabe. | `toBlob` statt Data-URL, Canvas sofort freigeben, 400 ms Pause zwischen Downloads, Fehlermeldung mit Seitenzahl und Zahl bereits gespeicherter Seiten, leere Blobs werden abgelehnt. | `ExportDialog.tsx`, `locales/editor.ts` |
+| 16 | Jede Dokumentänderung (z. B. jeder Mausschritt beim Ziehen) startete für jede Seitenminiatur ein vollständiges Rendering; die Zwischen-Canvas wurden nicht freigegeben. | Hohe CPU- und Speicherlast bei vielen Seiten. | Pro Vorschau höchstens ein Rendering gleichzeitig (Zwischenstände werden übersprungen), Miniaturen zeichnen verzögert neu, Zwischen-Canvas werden sofort freigegeben. Die Darstellung selbst ist unverändert. | `PaperPreview.tsx`, `Editor.tsx` |
+| 17 | War die erste Variante eines Zeichens leer, aber eine weitere gezeichnet, fehlte das Zeichen in der OTF-Datei. | Fehlende Zeichen trotz Zeichnung. | Fallback auf die erste gezeichnete Variante. | `font-engine.ts` |
+| 18 | Glyphenschlüssel aus mehr als einem Zeichen oder Steuerzeichen wurden auf ihren ersten Codepunkt abgebildet. | Mögliche doppelte oder falsche Unicode-Zuordnung bei importierten Daten. | Nur genau ein druckbares Zeichen wird abgebildet. | `font-engine.ts` |
+| 19 | Der Produktionsbuild schrieb in jedes Element ein `data-loc`-Attribut mit dem Quellpfad. | Interne Dateipfade öffentlich, größere Bundles. | Plugin nur noch im Entwicklungsserver. | `vite.config.ts` |
+| 20 | `zod` 4.1.12 ist von einem Speicherverbrauchs-Hinweis betroffen (GHSA, übergroße eingeschränkte Sammlungen), relevant für die Prüfung importierter Sicherungen. | Speicherproblem bei manipulierten Sicherungen. | Aktualisiert auf 4.6.7 (gleiche Hauptversion). | `package.json`, `pnpm-lock.yaml` |
+| 21 | Die drei Browser-Abläufe bedienten entfernte Oberflächen (Werkzeugleiste, PDF) und scheiterten bereits im Ausgangsstand. | Keine verwertbare Browserprüfung. | Abläufe neu auf die aktuelle Oberfläche geschrieben (siehe D). | `tests/*.mjs` |
+| 22 | README, TODO und Abschlussbericht beschrieben einen PDF-Export, eine Werkzeugleiste, zwei Free-Handschriften, 5-MB-Bildgrenze, Schriftmetriken in der Schrift, 25 Tests und „keine Variantenmischung im Dokument“. | Dokumentation widersprach dem Code. | Alle drei Dateien auf den tatsächlichen Stand gebracht. | `README.md`, `TODO.md`, `ABSCHLUSSBERICHT.md` |
 
-## Bewusst begrenzte Erweiterungen
+## B. Verbesserungen
 
-OTF-Dateien enthalten die erste Variante jedes Zeichens. Weitere Varianten werden in der Schriftprobe verteilt, nicht im Dokumenteditor oder Dokumentexport; automatische OpenType-Kontextvarianten/Ligaturen fehlen. Textüberlauf wird angezeigt und kann manuell auf eine neue Seite fortgesetzt werden; es gibt keinen automatischen seitenübergreifenden Textfluss.
+- **Sicherungserinnerung:** Die Einstellungen zeigen, wann auf diesem Gerät zuletzt gesichert wurde. Die Übersicht zeigt einen dezenten Hinweis mit „Jetzt sichern“, sobald eigene Arbeit existiert und keine oder nur eine über 14 Tage alte Sicherung vorliegt. Der Hinweistext zur Sicherung nennt jetzt, dass Einstellungen nicht enthalten sind, und schlägt Aufbewahrungsorte vor.
+- **Zweiter Tab:** Speichert Scriptly in einem anderen Tab, warnt der aktuelle Tab mit „Neu laden“ (BroadcastChannel, ohne Server).
+- **Aufteilung der Sicherungslogik:** Validierung liegt in `backup.ts` und wird erst mit den Einstellungen geladen; die Erinnerung (`backup-reminder.ts`) kommt ohne Prüfbibliothek aus. Das Startbundle sank von 581 kB auf 516 kB.
+- **Strengere Tests:** 10 neue Modultests (44 statt 34): Wiederherstellbarkeit großer Sicherungen, Fundstellen, Reparatur gespeicherter Daten, Fehlerklassen, Erinnerungslogik, zeichengenaue Textfortsetzung, vollständiger Zeichensatz der OTF (Unicode, Laufweite, Begrenzungsrahmen innerhalb der Metriken), Variantenfallback, ungültige Glyphenschlüssel.
+- **Testumgebung:** `PLAYWRIGHT_CHROMIUM_PATH` erlaubt einen vorinstallierten Browser, `SCRIPTLY_URL` einen anderen Server.
 
-PDFs bewahren Papiermaße und Darstellung, sind aber rasterisiert: kein auswählbarer Vektortext und kein PDF-Import zur nachträglichen Bearbeitung. GoodNotes erhält eine normale PDF, kein proprietäres Projekt. Ein tatsächlicher Import in der GoodNotes-App war hier nicht verfügbar. Eigene Papierlayouts basieren auf den angebotenen Parametern und freien Dokumentelementen, nicht auf einem gesonderten beliebigen Vorlagen-Layereditor. Cloud-Konten und geräteübergreifende Synchronisierung wurden bewusst nicht vorgetäuscht.
+## C. Unveränderte Bereiche
 
-## Abhängigkeiten und Start
+- **GoodNotes-Export:** `goodnotes-format.ts`, `goodnotes-shell.ts` und `goodnotes-export.ts` sind unverändert (per `git diff` gegen `bbe5cbe` bestätigt), ebenso die Funktion `exportGoodnotes` in `ExportDialog.tsx`, das Dateiformat und der Exportmechanismus. `renderPage`, die Textanordnung (`layoutText`) und die Tintenberechnung (`inkStrokesForElement`) in `render.ts` wurden nicht verändert. Zusätzlich wurde derselbe Export mit dem Ausgangsstand und dem neuen Stand als Produktionsbuild erzeugt: Die Punktdaten aller Striche sind bytegleich (gleicher SHA-256); lediglich die bei jedem Export neu vergebenen IDs unterscheiden sich, wie schon zwischen zwei Läufen desselben Stands.
+- **Abo- und Test-Kaufsystem:** `Subscription.tsx`, `Subscription.css` und `plan.ts` sind unverändert: Free/Pro/Lifetime, monatlich/jährlich/einmalig, Google Play (Test), Kreditkarte (Test), PayPal (Test), simulierter Kauf, Test-Belegnummer, Erfolgsseite, Testpreise und Kennzeichnung als Testmodus. Kein Zahlungsanbieter wurde angebunden. Berührt wurden nur zwei Stellen außerhalb davon: Das Zurücksetzen der Einstellungen löscht den Tarif nicht mehr (A7), und die Textfortsetzung beachtet das bestehende Seitenlimit (A12).
+- Design und Benutzerführung sind unverändert; neu sind nur Hinweise (Überlaufmarkierung, Sicherungserinnerung, letzte Sicherung, Fehlermeldungen).
 
-Neu hinzugefügt: `idb` 8.0.4, `opentype.js` 2.0.0, `jspdf` 4.2.1 und lokale Fontsource-Schriften Manrope/Lora/Caveat 5.3.0. Tests nutzen `@types/opentype.js` 1.3.10, `fake-indexeddb` 6.2.6 und Playwright 1.64.1. pnpm 10.18.0 und die Lockdatei binden die Installation. PDF-Code wird erst beim Export geladen; die Fontbibliothek wird separat ausgeliefert. Der Produktionsbuild enthält kein Bundle über 500 kB.
+## D. Tests
 
-Start: `pnpm install --frozen-lockfile`, danach `pnpm dev:static`. Build: `pnpm build:static`. Prüfung: `pnpm check` und `pnpm test`. Weitere Nutzungs- und Entwicklerhinweise stehen in `README.md`.
+Alle Ergebnisse beziehen sich auf den finalen Code dieses Branches.
 
-## Nachgewiesene Ergebnisse
+| Prüfung | Ergebnis |
+| --- | --- |
+| `pnpm check` (TypeScript) | **Bestanden** |
+| `pnpm test` | **Bestanden**, 44/44 in 8 Dateien |
+| `pnpm build:static` | **Bestanden** (Hinweis: Startbundle 516 kB über der Vite-Warnschwelle von 500 kB) |
+| `tests/core-workflow.mjs` | **Bestanden**, 16 Prüfschritte |
+| `tests/edge-workflow.mjs` | **Bestanden**, 9 Prüfschritte |
+| `tests/production-check.mjs` | **Bestanden** |
+| GoodNotes-Vergleich Ausgangsstand ↔ neuer Stand | **Bestanden** (Punktdaten bytegleich) |
+| Playwright-Abläufe im Ausgangsstand (unverändert) | **Fehlgeschlagen**, bereits vor dieser Runde (veraltete Bedienschritte); deshalb neu geschrieben |
 
-TypeScript-Prüfung und Produktionsbuild erfolgreich; **25 von 25 Modultests bestanden**. Beide reproduzierbaren Browserabläufe für Zeichnungen, Undo/Redo, Wiederöffnen, Textformatierung, Seitenreihenfolge, Vorlagenverwaltung, Sicherungen, mobile Navigation und Fehlerfälle sind bestanden. Ein unabhängiger read-only Integrationsprüfer wurde eingesetzt; bestätigte Probleme wurden behoben.
+Abgedeckte Punkte der Prüfliste:
 
-Auch der tatsächlich gebaute Produktionsstand wurde geprüft: deutscher Leerdaten-Start, Textbearbeitung, dynamischer PDF-Download, Kontrast bei frei gewählter weißer Akzentfarbe und die deutsche Fehlerseite sind bestanden.
+| Prüfpunkt | Ergebnis | Nachweis |
+| --- | --- | --- |
+| 1. Schrift erstellen und speichern | Bestanden | Zeichnen A/B, Undo/Redo, Speicherstand in IndexedDB |
+| 2. Schrift erneut öffnen | Bestanden | Neuladen, Striche pro Zeichen; OTF unabhängig mit opentype.js geparst (Name, Unicode, fehlendes „C“) |
+| 3. Dokument erstellen | Bestanden | Generator → Editor |
+| 4. Text bearbeiten und formatieren | Bestanden | Inhalt, Größe 30, Fett gespeichert; Fehlzeichenhinweis |
+| 5. Seiten hinzufügen und umsortieren | Bestanden | Hinzufügen, Papierwechsel, Umsortieren, Free-Seitenlimit |
+| 6. Speichern und erneut öffnen | Bestanden | Nach Neuladen identische Positionen, Größen, Texte |
+| 7. PNG- und JPEG-Export | Bestanden | 3 PNG in Reihenfolge mit 2480 × 3508 px (300 dpi), JPEG 1240 × 1754 px (150 dpi), mit Pillow geprüft |
+| 8. GoodNotes nur auf Regressionen | Bestanden | 3 `.goodnotes` (gültige ZIPs) in richtiger Reihenfolge; Tinte vorhanden; Vergleich mit Ausgangsstand bytegleich |
+| 9. Sicherung erstellen und wiederherstellen | Bestanden | Download, Abbruch ohne Änderung, Bestätigung stellt exakt her; kaputte, fremde und manipulierte Dateien abgelehnt |
+| 10. Dunkelmodus | Bestanden | Bleibt nach Neuladen; Editor im Dunkelmodus |
+| 11. Mobile Navigation | Bestanden | 390 px: Menü, Übersicht, Dokumente, Editor, Zeichenstudio, Abo, Generator ohne horizontales Überlaufen |
+| 12. Test-Kauf vollständig | Bestanden | Lifetime/PayPal, Pro jährlich/Google Play, Pro monatlich/Kreditkarte; Test-Beleg und Erfolgsseite; Wechsel zu Free |
+| 13. Fehler beim Speichern und Exportieren | Bestanden | Simuliert voller Speicher: eine Meldung, automatische Wiederholung, nichts verloren. Simulierte Kodierfehler und fehlendes Blatt: Meldung mit Seitenangabe, kein Download |
+| Zusätzlich | Bestanden | Undo/Redo inkl. Redo nach Fokus; Verschieben und exaktes Undo; Überlauf markiert und zeichengenau fortgesetzt; zweiter Tab warnt; nicht wiederherstellbare Sicherung wird gemeldet; keine JavaScript-Laufzeitfehler; keine `data-loc`-Attribute im Produktions-DOM |
 
-Die OTF-Datei wurde unabhängig mit FontTools gelesen. PDF: zwei A4-Seiten, außerdem eine gemischte PDF mit A5 quer **210 × 148 mm** und einer eigenen Seite **160 × 240 mm**, unabhängig mit `pdfinfo` nachgemessen. PNG/JPEG-Dateien wurden mit Pillow validiert. Die mobile Ansicht wurde bei 390 px ohne horizontales Dokumentüberlaufen geprüft. Defekte Bilddaten verhindern einen scheinbar vollständigen Export; ein simulierter IndexedDB-Speicherfehler erzeugt den sichtbaren Fehlerstatus.
+**Nicht prüfbar:** Import der `.goodnotes`-Dateien in der GoodNotes-App (iPad/Mac nicht verfügbar; separate Prüfung vorgesehen). Teilen-Menü auf iPad/iPhone. Echte Touch-/Stiftgeräte (nur Mausereignisse). Andere Browser als Chromium, insbesondere Safari mit seinem knappen Canvas-Speicher. Installation der OTF-Datei in einem Betriebssystem (FontTools war nicht installiert; geprüft wurde mit opentype.js).
 
-**Wichtig:** Alle Nutzerdaten bleiben an diesen Browser und den Website-Ursprung gebunden. Regelmäßig Sicherungen herunterladen; gelöschte Browserdaten oder ein anderes Gerät enthalten diese Arbeit nicht. Sicherungsimporte sind auf 30 MB, Bildimporte auf 5 MB, Renderseiten auf 16 Millionen Pixel begrenzt.
+**Nicht geprüft:** Express-/tRPC-Server (`pnpm dev`, `pnpm build`, `pnpm start`), weil die App ihn nicht nutzt; die zugehörigen Servertests in `pnpm test` laufen und bestehen.
+
+## E. Noch offene Probleme und sinnvolle Erweiterungen
+
+- **Demo-Tarif:** Liegt nur in localStorage und ist keine Zahlungsbestätigung. Für ein echtes Bezahlsystem durch serverseitig geprüfte Kaufbelege ersetzen.
+- **GoodNotes (nur Hinweis, nicht verändert):** `goodnotes-export.ts` gibt Zwischen-Canvas nicht explizit frei, und ein Fehler bei `blob.arrayBuffer()` in `canvasToJpeg` würde das Promise weder erfüllen noch ablehnen. Bei vielen Seiten in 300 dpi auf Geräten mit wenig Canvas-Speicher prüfen. Das Format ist inoffiziell und kann sich mit GoodNotes-Versionen ändern.
+- **Mehrere Tabs:** Warnung vorhanden, aber keine Sperre und keine Zusammenführung.
+- **Editor-Leistung:** Jede Änderung klont das ganze Dokument einschließlich eingebetteter Bilder; bei sehr großen Dokumenten spürbar.
+- **Nicht vorhandene Funktionen:** PDF-Export, automatischer Textfluss, OpenType-Kontextvarianten/Ligaturen (Eintrag in `TODO.md`), Werkzeugleiste für neue Elementtypen, Cloud-Synchronisierung, Konten.
+- **Abhängigkeiten:** `pnpm audit --prod` meldet Schwachstellen in Express, tRPC, AWS-SDK, MySQL2, axios, drizzle-orm, nanoid und streamdown/recharts. Sie gehören zur ungenutzten Server-Infrastruktur bzw. werden vom Studio nicht importiert. Vor einer Aktivierung des Servers aktualisieren oder entfernen.
+- **Startbundle:** 516 kB, weitere Aufteilung möglich.
+- **Sicherung:** Einstellungen sind nicht enthalten.
+- **`TESTBERICHT_README.md`:** Historischer Bericht einer früheren Prüfung, in dieser Runde nicht überarbeitet; maßgeblich sind die drei hier aktualisierten Dateien.
+
+## F. Geänderte und neue Dateien
+
+Neu:
+
+- `client/src/studio/backup.ts` – Sicherungsformat, Validierung, Prüfung vor dem Download
+- `client/src/studio/backup-reminder.ts` – Zeitpunkt der letzten Sicherung und Erinnerungslogik
+
+Geändert:
+
+- `client/src/studio/storage.ts` – IndexedDB-Wiederverbindung, Reparatur beim Laden, Fehlerklassen (Validierung nach `backup.ts` verschoben)
+- `client/src/studio/store.tsx` – Wiederholversuche, Fehlermeldungen, Mehr-Tab-Warnung, aktuelle Einstellungen
+- `client/src/studio/Settings.tsx` – Sicherung prüfen, Fehler unterscheiden, letzte Sicherung, Zurücksetzen behält Name/Tarif
+- `client/src/studio/Dashboard.tsx` – Sicherungserinnerung
+- `client/src/studio/Editor.tsx` – Geometriegrenzen, Undo/Redo bei Feldern, Seitenlimit beim Fortsetzen, Überlaufmarkierung, verzögerte Miniaturen
+- `client/src/studio/Editor.css` – Überlaufmarkierung
+- `client/src/studio/render.ts` – zeichengenaue Textfortsetzung, gemeinsamer Messkontext (Rendering unverändert)
+- `client/src/studio/ExportDialog.tsx` – speicherschonender PNG/JPEG-Export (GoodNotes-Funktion unverändert)
+- `client/src/studio/PaperPreview.tsx` – ein Rendering gleichzeitig, Freigabe, Verzögerung
+- `client/src/studio/font-engine.ts` – Variantenfallback, nur einzelne Zeichen
+- `client/src/studio/locales/app.ts`, `locales/editor.ts`, `locales/settings.ts` – neue und präzisierte Texte
+- `client/src/App.tsx` – Editor pro Dokument, manueller Wiederholversuch
+- `client/src/index.css` – Stile für Erinnerung und letzte Sicherung
+- `client/src/studio/storage.test.ts`, `render.test.ts`, `font-engine.test.ts` – neue Tests
+- `tests/core-workflow.mjs`, `tests/edge-workflow.mjs`, `tests/production-check.mjs` – an aktuelle Oberfläche angepasst und erweitert
+- `vite.config.ts` – `data-loc` nur in der Entwicklung
+- `package.json`, `pnpm-lock.yaml` – zod 4.6.7
+- `README.md`, `TODO.md`, `ABSCHLUSSBERICHT.md` – Dokumentation
