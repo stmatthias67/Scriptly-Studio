@@ -43,9 +43,14 @@ import { PaperControls } from "./PaperControls";
 import { NumberField } from "./components";
 import { planLimits } from "./plan";
 import {
+  lineHeightPx,
   missingGlyphs,
+  mmToPx,
   pagePixelDimensions,
+  paginateText,
   splitTextForHeight,
+  textBoxOnPaper,
+  textHeightOnPage,
 } from "./render";
 import { useStudio } from "./store";
 import {
@@ -53,6 +58,7 @@ import {
   paperDimensions,
   uid,
   type PageElement,
+  type PaperSettings,
   type StudioDocument,
   type StudioPage,
 } from "./types";
@@ -358,38 +364,106 @@ export default function Editor({ documentId }: { documentId: string }) {
     updateElement(selectedElement.id, { text: textDraft });
   };
 
-  const continueText = () => {
+  /**
+   * Where continued text sits on a following page: on a sheet with a writing
+   * grid it starts on the first writing line, otherwise near the top. Width,
+   * horizontal position and all text formatting stay those of the source block.
+   */
+  const continuationGeometry = (element: PageElement, paper: PaperSettings) => {
+    const page = pagePixelDimensions(paper);
+    const sheet = textBoxOnPaper(paper, element.fontId, element.fontSize);
+    const y = sheet
+      ? sheet.y
+      : Math.max(0, Math.min(element.y, page.height * 0.15));
+    const bottom = sheet
+      ? sheet.y + sheet.height
+      : page.height - Math.max(40, mmToPx(paper.margin));
+    const height = Math.max(
+      lineHeightPx(element.fontSize, element.lineHeight),
+      bottom - y
+    );
+    return { y, height };
+  };
+
+  /** Page chunks of the selected block: what stays here and what follows. */
+  const continuationPlan = (element: PageElement, paper: PaperSettings) => {
+    const next = { ...element, ...continuationGeometry(element, paper) };
+    return paginateText(
+      element,
+      textHeightOnPage(element, paper),
+      textHeightOnPage(next, paper)
+    );
+  };
+
+  /**
+   * Moves overflowing text of the selected block to new pages after the current
+   * one. "next" creates one page that takes all remaining text; "all" creates
+   * as many pages as needed. Nothing changes unless the whole text is kept.
+   */
+  const continueText = (mode: "next" | "all") => {
     if (!selectedElement || selectedElement.type !== "text" || !currentPage)
       return;
-    if (pageLimitReached()) return;
-    const split = splitTextForHeight(selectedElement);
-    if (!split.overflow) {
+    const paper = currentPage.paper;
+    const chunks = continuationPlan(selectedElement, paper);
+    if (!chunks) {
+      toast.error(t.continuationTooLong);
+      return;
+    }
+    if (chunks.length < 2) {
       toast.message(t.continuationFailed);
       return;
     }
-    const continuation = {
+    const texts =
+      mode === "all"
+        ? chunks
+        : [
+            chunks[0],
+            splitTextForHeight(
+              selectedElement,
+              textHeightOnPage(selectedElement, paper)
+            ).overflow,
+          ];
+    const squash = (value: string) => value.replace(/\s+/g, "");
+    if (squash(texts.join("")) !== squash(selectedElement.text)) {
+      toast.error(t.continuationFailed);
+      return;
+    }
+    const newPages = texts.length - 1;
+    const limit = planLimits(settings.plan).pages;
+    if ((documentRef.current?.pages.length ?? 0) + newPages > limit) {
+      toast.error(
+        t.continuationPageLimit
+          .replace("{needed}", String(newPages))
+          .replace("{count}", String(limit)),
+        { action: { label: t.plans, onClick: () => navigate("/abo") } }
+      );
+      return;
+    }
+    const geometry = continuationGeometry(selectedElement, paper);
+    const continuations = texts.slice(1).map(text => ({
       ...clone(selectedElement),
       id: uid(),
-      text: split.overflow,
-      x: selectedElement.x,
-      y: 90,
-      height: Math.max(
-        selectedElement.height,
-        pagePixelDimensions(currentPage.paper).height - 160
-      ),
-    };
+      text,
+      ...geometry,
+    }));
     mutateDocument(draft => {
       const page = draft.pages[currentPageIndex];
       const element = page?.elements.find(
         item => item.id === selectedElement.id
       );
-      if (element) element.text = split.visible;
-      const nextPage = createPage(page?.paper ?? currentPage.paper);
-      nextPage.elements.push(continuation);
-      draft.pages.splice(currentPageIndex + 1, 0, nextPage);
+      if (element) element.text = texts[0];
+      const added = continuations.map(continuation => {
+        const nextPage = createPage(page?.paper ?? paper);
+        nextPage.elements.push(continuation);
+        return nextPage;
+      });
+      draft.pages.splice(currentPageIndex + 1, 0, ...added);
     });
     setCurrentPageIndex(currentPageIndex + 1);
-    setSelectedElementId(continuation.id);
+    setSelectedElementId(continuations[0].id);
+    toast.success(
+      t.continuationDone.replace("{count}", String(continuations.length))
+    );
   };
 
   const applyPaper = (paper: StudioPage["paper"]) => {
@@ -523,9 +597,18 @@ export default function Editor({ documentId }: { documentId: string }) {
     [data.fonts, selectedElement]
   );
   const overflow =
-    selectedElement?.type === "text"
-      ? splitTextForHeight(selectedElement).overflow
+    selectedElement?.type === "text" && currentPage
+      ? splitTextForHeight(
+          selectedElement,
+          textHeightOnPage(selectedElement, currentPage.paper)
+        ).overflow
       : "";
+  const continuationPages = useMemo(() => {
+    if (!overflow || !selectedElement || !currentPage) return 0;
+    const chunks = continuationPlan(selectedElement, currentPage.paper);
+    return chunks ? chunks.length - 1 : 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overflow, selectedElement, currentPage, fontRevision]);
   // Every text block on the page is checked, not only the selected one.
   const overflowingIds = useMemo(() => {
     void fontRevision;
@@ -535,7 +618,10 @@ export default function Editor({ documentId }: { documentId: string }) {
           element =>
             element.type === "text" &&
             element.text &&
-            splitTextForHeight(element).overflow
+            splitTextForHeight(
+              element,
+              textHeightOnPage(element, currentPage!.paper)
+            ).overflow
         )
         .map(element => element.id)
     );
@@ -979,11 +1065,23 @@ export default function Editor({ documentId }: { documentId: string }) {
                         </p>
                         <button
                           className="btn secondary small"
-                          onClick={continueText}
+                          onClick={() => continueText("next")}
                         >
                           <FilePlus2 size={15} />
                           {t.continueOnNext}
                         </button>
+                        {continuationPages > 1 && (
+                          <button
+                            className="btn secondary small"
+                            onClick={() => continueText("all")}
+                          >
+                            <FilePlus2 size={15} />
+                            {t.continueAll.replace(
+                              "{count}",
+                              String(continuationPages)
+                            )}
+                          </button>
+                        )}
                       </div>
                     )}
                   </>

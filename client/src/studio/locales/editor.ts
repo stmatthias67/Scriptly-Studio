@@ -77,14 +77,21 @@ export const editorText = {
   deleteElement: "Element löschen",
   checked: "Erledigt",
   missingGlyphs:
-    "Für diese Zeichen fehlen gezeichnete Glyphen. Sie werden in Caveat dargestellt:",
+    "Für diese Zeichen fehlen gezeichnete Glyphen. Sie werden in einer Ersatzschrift dargestellt, der übrige Text bleibt deine Handschrift (auch als GoodNotes-Tinte):",
   overflow: "Dieser Text passt nicht vollständig in den Block.",
   overflowHidden:
-    "Etwa {count} Zeichen sind auf der Seite nicht sichtbar. Vergrößere den Block oder setze den Text auf einer neuen Seite fort.",
+    "Etwa {count} Zeichen sind auf der Seite nicht sichtbar. Vergrößere den Block oder setze den Text auf neuen Seiten fort.",
   overflowBadge: "Text passt nicht vollständig in diesen Block",
   overflowShort: "Überlauf",
   continueOnNext: "Auf neuer Seite fortsetzen",
   continuationFailed: "Der Text passt bereits in den gewählten Block.",
+  continueAll: "Automatisch auf {count} Folgeseiten verteilen",
+  continuationDone:
+    "Der Text geht auf {count} neuen Seite(n) weiter. Papier und Formatierung wurden übernommen.",
+  continuationTooLong:
+    "Dieser Text bräuchte zu viele Seiten. Teile ihn bitte auf mehrere Dokumente auf.",
+  continuationPageLimit:
+    "Für die Fortsetzung wären {needed} neue Seite(n) nötig. Im kostenlosen Plan hat ein Dokument höchstens {count} Seiten. Dein Text bleibt unverändert.",
   paper: "Papier dieser Seite",
   template: "Vorlage anwenden",
   noTemplate: "Keine Vorlage wählen",
@@ -134,7 +141,9 @@ export const editorText = {
   goodNotesInfo:
     "Echte GoodNotes-Datei (.goodnotes): Deine Handschrift wird als GoodNotes-Tinte gespeichert und lässt sich radieren, mit dem Lasso auswählen und umfärben. Das Blatt ist das Papier der Seite. Pro Seite entsteht ein Notizbuch. Auf iPad und iPhone öffnet sich das Teilen-Menü: dort GoodNotes wählen.",
   editableFlatHint:
-    "{count} Textblock/Textblöcke nutzen eine eingebaute Schrift oder Zeichen ohne Zeichnung. Sie stehen im Papier der Seite und sind deshalb nicht radierbar.",
+    "{count} Textblock/Textblöcke enthalten kein einziges Zeichen deiner Handschrift (z. B. eingebaute Schrift). Sie stehen im Papier der Seite und sind deshalb nicht radierbar.",
+  fallbackHint:
+    "{count} Zeichen fehlen in deiner Handschrift ({chars}). Sie stehen in einer Ersatzschrift auf dem Papier; alle anderen Zeichen sind radierbare GoodNotes-Tinte.",
   exportProHint: "300 dpi sowie PNG und JPEG gibt es mit Pro.",
   untitledFile: "scriptly-dokument",
   zoom: "Vorschau",

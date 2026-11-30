@@ -320,6 +320,13 @@ export default function ExportDialog({
         t.editableFlatHint.replace("{count}", String(output.flatBlocks)),
         { duration: 9000 }
       );
+    if (output.fallbackCharacters > 0)
+      toast.message(
+        t.fallbackHint
+          .replace("{count}", String(output.fallbackCharacters))
+          .replace("{chars}", output.fallbackSet.slice(0, 24).join(" ")),
+        { duration: 9000 }
+      );
   };
 
   const startExport = async () => {

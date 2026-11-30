@@ -5,13 +5,15 @@ import { toast } from "sonner";
 import { defaultHandwriting, useStudio } from "./store";
 import { planLimits } from "./plan";
 import { appCopy as c, de } from "./locales/app";
-import { basePaper, createPage, createText } from "./types";
+import { basePaper, createPage, createText, uid } from "./types";
 import type { FontProject, PaperSettings, StudioPage } from "./types";
 import {
+  MAX_PAGINATED_PAGES,
   mmToPx,
+  paginateText,
   pagePixelDimensions,
-  splitTextForHeight,
   textBoxOnPaper,
+  textHeightOnPage,
 } from "./render";
 import { loadFontVariants } from "./font-engine";
 import "./DocumentComposer.css";
@@ -31,9 +33,9 @@ function generatedPages(
   color: string,
   fontSize: number,
   settings: ReturnType<typeof useStudio>["settings"]
-): StudioPage[] {
+): StudioPage[] | null {
   const pages: StudioPage[] = [];
-  let remaining = text.trim();
+  const remaining = text.trim();
   const linedPaper = paperForLineLayout(paper);
   const dimensions = pagePixelDimensions(linedPaper);
   const margin = mmToPx(Math.max(0, linedPaper.margin));
@@ -55,41 +57,38 @@ function generatedPages(
     (linedPaper.type === "lined" || linedPaper.type === "custom"
       ? Math.max(0.7, linedPaper.spacing / (fontSize / (96 / 25.4)))
       : settings.defaultLineHeight);
-  let safety = 0;
-  while (remaining && safety < 100) {
+  const template = createText(
+    { ...settings, defaultFontId: fontId },
+    innerLeft,
+    top
+  );
+  Object.assign(template, {
+    text: remaining,
+    fontId,
+    color,
+    fontSize,
+    x: innerLeft,
+    y: top,
+    width: innerRight - innerLeft,
+    height,
+    lineHeight,
+    letterSpacing: 0,
+    paragraphSpacing: 0,
+    locked: true,
+  });
+  // Every page offers the same writing area, so one height serves all pages.
+  // The page edge is taken into account like in the editor's overflow check.
+  const usable = textHeightOnPage(template, linedPaper);
+  const chunks = remaining ? paginateText(template, usable, usable) : [];
+  if (chunks === null) return null;
+  for (const chunk of chunks) {
     const page = createPage(clonePaper(linedPaper));
-    const element = createText(
-      { ...settings, defaultFontId: fontId },
-      innerLeft,
-      top
-    );
-    element.text = remaining;
-    element.fontId = fontId;
-    element.color = color;
-    element.fontSize = fontSize;
-    element.x = innerLeft;
-    element.y = top;
-    element.width = innerRight - innerLeft;
-    element.height = height;
-    element.lineHeight = lineHeight;
-    element.letterSpacing = 0;
-    element.paragraphSpacing = 0;
-    const split = splitTextForHeight(element);
-    const visible = split.visible.trimEnd();
-    if (!visible) {
-      element.height = dimensions.height - margin * 1.5;
-      element.text = remaining;
-      element.locked = true;
-      page.elements.push(element);
-      pages.push(page);
-      break;
-    }
-    element.text = visible;
-    element.locked = true;
-    page.elements.push(element);
+    page.elements.push({
+      ...structuredClone(template),
+      id: uid(),
+      text: chunk,
+    });
     pages.push(page);
-    remaining = split.overflow.trimStart();
-    safety += 1;
   }
   if (!pages.length) {
     const page = createPage(clonePaper(linedPaper));
@@ -167,6 +166,12 @@ export default function DocumentComposer() {
       fontSize,
       settings
     );
+    if (!pages) {
+      toast.error(
+        `Dieser Text bräuchte mehr als ${MAX_PAGINATED_PAGES} Seiten. Teile ihn bitte auf mehrere Dokumente auf.`
+      );
+      return;
+    }
     if (pages.length > pageLimit) {
       toast.error(
         `Dein Text braucht ${pages.length} Seiten. Im kostenlosen Plan sind es höchstens ${pageLimit}. Kürze den Text oder wechsle zu Pro.`,
