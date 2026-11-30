@@ -1,5 +1,45 @@
 # Scriptly Studio – Abschlussberichte
 
+## Runde 3 (30.11.2026): Scriptly Format, GoodNotes in einer Datei, fester Text, Zoom
+
+Ausgangsstand `e72d004`. Abo-Demo, Papier-Studio, Sicherungen und Speicherung sind unverändert (nur das Sicherungsschema kennt die neuen Felder).
+
+### 1. Gefundene Probleme und Ursachen
+
+| Problem | Ursache |
+| --- | --- |
+| Mehrseitige Dokumente ergaben mehrere `.goodnotes`-Dateien | `buildGoodnotesFiles()` erzeugte pro Seite ein Notizbuch, weil `buildGoodnotesNotebook()` die einseitige Hülle unverändert befüllte und keine weiteren Seiten anlegen konnte. |
+| Fehlende Zeichen unschön | Fehlende Zeichen wurden immer in der Ersatzschrift (Caveat/Systemsymbole) gemalt, ohne Vorabhinweis, und im GoodNotes-Export als Pixel auf das Papier gelegt. |
+| Nachträgliche Bearbeitung zu frei | Der Editor bot pro Textblock Verschieben, Skalieren, Position, Zeilen-/Wort-/Zeichenabstand, Breite, Neigung, Fett/Kursiv, Fixierung. |
+| Kleinere Schrift verlässt die Linien | Zeilenhöhe wurde als Faktor der Schriftgröße gespeichert (`lineHeight = Linienabstand ÷ Größe`); eine spätere Größenänderung änderte den Zeilenabstand mit, und die erste Grundlinie hing an einem gemessenen Versatz der Blockoberkante. |
+| Kein Zoom, unscharfe Vorschau | Die Vorschau wurde immer mit festem Faktor 1,25 gerendert und per CSS gestreckt; auf Retina-Bildschirmen und beim Vergrößern entstand Unschärfe, Miniaturen wurden unnötig groß gerendert. |
+| „Dicke“ passt nicht zu GoodNotes | Der Regler zeigte rohe Zeicheneinheiten (1–30, Standard 8 = etwa 0,15 mm bei Standardgröße) unter dem Namen „Stiftstärke“. |
+
+### 2. Umsetzung
+
+- **Scriptly Format 1.0** (`sf/ast.ts`, `sf/parser.ts`, `sf/serialize.ts`, `sf/expr.ts`, `sf/symbols.ts`, `sf/prompt.ts`, `docs/scriptly-format.md`): Tokenizer → Elementbaum mit Reparatur → typisierte Knoten; Fehler mit Zeile/Spalte; nur `[[SF:`/`[[/SF:` lösen Markierungen aus; Escapes, LIT, DOC/Version, Aliasnamen, Tiefenlimit; sicherer Funktionsterm-Parser ohne `eval`. „KI-Prompt kopieren“ im Generator und im Editor.
+- **Layout auf Schreiblinien** (`sf/layout.ts`): Zeilen, Mathe-Boxen (Brüche, Wurzeln, Potenzen, Indizes, Summen/Produkte/Integrale, Überstriche, Vektoren), Listen, Aufgaben, Kästen, Tabellen, Zahlenstrahlen, Koordinatensysteme mit Graphen, Leerzeilen, Seitenumbrüche; Paginierung an Zeilengrenzen und Rückgewinnung des SF-Texts je Seite.
+- **Renderer** (`text-render.ts`, `render.ts`): eine Anzeigeliste für Vorschau, PNG/JPEG und GoodNotes-Tinte; Fett als dickerer Stift, Kursiv als Neigung.
+- **Fehlende Zeichen** (`glyph-resolver.ts`, `MissingGlyphsDialog.tsx`, `FontStudio.tsx`): Erkennung aus dem tatsächlichen Layout, Dialog vor Erstellen/Export, Sprung ins Schriftstudio mit Gruppe „Fehlende Zeichen“ und Rückweg; Ersatz durch Zusammensetzen, Stiftzeichnung oder Ersatzschrift.
+- **Dokumentmodell** (`types.ts`, `document-builder.ts`, `backup.ts`): `document.source` (Inhalt, Schrift, Farbe, Größe, Ausrichtung, Papier); Seiten werden daraus gebaut; Textblöcke tragen ihr Schreibraster (`lineSpacing`, `firstBaseline`, `lines`).
+- **Editor** (`Editor.tsx`, `Editor.css`, `PaperPreview.tsx`): feste Texte, nur noch Dokument-Einstellungen, automatischer Neuaufbau, Zoom 50–400 % (Knöpfe, Strg/Cmd+Mausrad/Trackpad, Tastatur), auflösungsgerechte Vorschau.
+- **GoodNotes** (`goodnotes-format.ts`, `goodnotes-export.ts`): ein Notizbuch für alle Seiten; Seiten-Datensätze der Hülle je Seite mit eigenen IDs, gleich lange aufsteigende Sortierschlüssel, korrekte Anlagengröße.
+- **Dicke** (`FontStudio.tsx`): Werte wie GoodNotes (0,10–1,50 mm, 0,05er-Schritte, Standard 0,35), umgerechnet bei der Bezugsgröße 28 px; neue Zeichengruppe „Mathe“.
+
+### 3. Tests
+
+- `pnpm check`: ohne Fehler.
+- `pnpm test`: 11 Dateien, 74 Tests bestanden (u. a. Parser, Layout, Seitenaufbau, GoodNotes-Struktur mit 1/2/10/25 Seiten, Sortierschlüssel bis 2000 Seiten).
+- `pnpm build:static`: erfolgreich (Hinweis auf ein Startbundle über 500 kB wie zuvor).
+- Browser (Chromium, Playwright): `tests/document-workflow.mjs`, `tests/core-workflow.mjs`, `tests/edge-workflow.mjs`, `tests/production-check.mjs` bestanden. `tests/text-and-ink-workflow.mjs` wurde entfernt, weil es ausschließlich die entfernte freie Positionierung und die alte Fortsetzungslogik prüfte; `document-workflow.mjs` deckt Mehrseitigkeit, Sonderzeichen und GoodNotes-Tinte neu ab.
+
+### 4. Nicht geprüft / offen
+
+- Import in eine echte GoodNotes-App (iPad/Mac) war hier nicht möglich. Die Mehrseiten-Struktur ist aus der einseitigen Hülle abgeleitet und strukturell geprüft, nicht in GoodNotes selbst.
+- Die GoodNotes-Entsprechung der „Dicke“ ist eine begründete Umrechnung, kein Abgleich mit echten GoodNotes-Strichen.
+- Ältere Dokumente: Zeilen-/Zeichen-/Wortabstand, Breite, Neigung und Drehung werden nicht mehr angewendet; Bilder/Formen bleiben erhalten, sind aber nicht mehr verschiebbar.
+- Seiten können nicht mehr einzeln dupliziert, gelöscht oder umsortiert werden (Seiten entstehen aus dem Inhalt).
+
 ## Runde 2 (30.11.2026): Mehrseitiger Text und Sonderzeichen im GoodNotes-Export
 
 Ausgangsstand `0851128`. Das Abo-Demosystem (`Subscription.tsx`, `Subscription.css`, `plan.ts`) ist unverändert. `goodnotes-format.ts` und `goodnotes-shell.ts` (Dateiformat, Notizbuchhülle) sind unverändert; `goodnotes-export.ts` wurde nur in der Zählung für die Rückmeldung angepasst.

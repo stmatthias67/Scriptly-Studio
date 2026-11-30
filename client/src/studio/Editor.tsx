@@ -1,127 +1,77 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
-  type PointerEvent,
+  type WheelEvent,
 } from "react";
 import { Link, useLocation } from "wouter";
 import {
+  AlertTriangle,
   AlignCenter,
   AlignLeft,
   AlignRight,
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
-  Bold,
-  ChevronDown,
-  ChevronUp,
-  Copy,
   FileImage,
   FilePlus2,
-  Italic,
-  Lock,
-  LockOpen,
-  Maximize2,
-  Move,
+  Maximize,
   PanelRight,
+  PenLine,
   Plus,
   Redo2,
-  RotateCw,
-  Trash2,
+  RefreshCw,
   Type,
   Undo2,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { toast } from "sonner";
-import { EmptyState } from "./components";
+import { EmptyState, NumberField } from "./components";
 import ExportDialog from "./ExportDialog";
 import PaperPreview from "./PaperPreview";
 import { PaperControls } from "./PaperControls";
-import { NumberField } from "./components";
 import { planLimits } from "./plan";
-import {
-  lineHeightPx,
-  missingGlyphs,
-  mmToPx,
-  pagePixelDimensions,
-  paginateText,
-  splitTextForHeight,
-  textBoxOnPaper,
-  textHeightOnPage,
-} from "./render";
 import { useStudio } from "./store";
 import {
-  createPage,
   paperDimensions,
-  uid,
-  type PageElement,
-  type PaperSettings,
+  type DocumentSource,
   type StudioDocument,
-  type StudioPage,
 } from "./types";
 import { loadFontVariants } from "./font-engine";
 import {
-  editorText as t,
-  elementLabels,
-  editorDefaults,
-} from "./locales/editor";
+  buildFailureMessage,
+  buildPages,
+  documentSource,
+  MAX_SOURCE_LENGTH,
+  type BuildResult,
+} from "./document-builder";
+import {
+  fontSource,
+  invalidateTextLayouts,
+  layoutTextElement,
+  missingCharacters,
+  type MissingCharacter,
+} from "./text-render";
+import MissingGlyphsDialog, { addCharactersHref } from "./MissingGlyphsDialog";
+import { CopyPromptCard, SfStatus } from "./SfAssist";
+import { editorText as t, editorDefaults } from "./locales/editor";
 import "./Editor.css";
 
-type Gesture = {
-  elementId: string;
-  mode: "move" | "resize";
-  startClientX: number;
-  startClientY: number;
-  startX: number;
-  startY: number;
-  startWidth: number;
-  startHeight: number;
-  recorded: boolean;
-};
-
 const clone = <T,>(value: T): T => structuredClone(value);
-
-/** Element geometry limits; the same ranges are accepted when a backup is restored. */
-const GEOMETRY_LIMITS = {
-  x: [-3000, 3000],
-  y: [-3000, 3000],
-  width: [1, 3000],
-  height: [1, 5000],
-  rotation: [-360, 360],
-} as const;
-
-function clampGeometry(patch: Partial<PageElement>): Partial<PageElement> {
-  const next = { ...patch };
-  for (const key of Object.keys(GEOMETRY_LIMITS) as Array<
-    keyof typeof GEOMETRY_LIMITS
-  >) {
-    const value = next[key];
-    if (value === undefined) continue;
-    const [min, max] = GEOMETRY_LIMITS[key];
-    next[key] = Number.isFinite(value)
-      ? Math.min(max, Math.max(min, value))
-      : min > 0
-        ? min
-        : 0;
-  }
-  return next;
-}
 const limitHistory = <T,>(history: T[]) => history.slice(-60);
 
-function numeric(
-  value: string,
-  fallback: number,
-  min = -10_000,
-  max = 10_000
-): number {
-  const candidate = Number(value);
-  return Number.isFinite(candidate)
-    ? Math.max(min, Math.min(max, candidate))
-    : fallback;
-}
+/** Zoom of the paper view relative to the width that fits the workspace. */
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 4;
+const ZOOM_STEP = 1.25;
+const clampZoom = (value: number) =>
+  Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(value * 100) / 100));
+/** Waiting time after typing before the document is rebuilt. */
+const REBUILD_DELAY = 350;
 
 function isTextInput(target: EventTarget | null): boolean {
   return (
@@ -130,48 +80,67 @@ function isTextInput(target: EventTarget | null): boolean {
   );
 }
 
+/** Text of every page joined; used to tell whether a rebuild changed anything. */
+const pagesSignature = (document: StudioDocument) =>
+  document.pages
+    .map(page => page.elements.map(element => `${element.id}:${element.text}:${element.fontSize}:${element.color}:${element.align}`).join("|"))
+    .join("§");
+
 export default function Editor({ documentId }: { documentId: string }) {
-  const { data, settings, updateDocument, createDocument, saveStatus } =
-    useStudio();
+  const { data, settings, updateDocument, createDocument } = useStudio();
   const [, navigate] = useLocation();
   const document = data.documents.find(item => item.id === documentId);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
-  const [selectedElementId, setSelectedElementId] = useState<string | null>(
-    null
-  );
   const [showAllPages, setShowAllPages] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [missingForExport, setMissingForExport] = useState<MissingCharacter[]>([]);
   const [undoHistory, setUndoHistory] = useState<StudioDocument[]>([]);
   const [redoHistory, setRedoHistory] = useState<StudioDocument[]>([]);
   const [titleDraft, setTitleDraft] = useState(document?.title ?? "");
-  const [textDraft, setTextDraft] = useState("");
-  const [fontRevision, setFontRevision] = useState(0);
+  const [fontsReady, setFontsReady] = useState(0);
+  const [buildError, setBuildError] = useState("");
+  const buildErrorRef = useRef("");
+  buildErrorRef.current = buildError;
+  const [zoom, setZoom] = useState(1);
+  const [fitWidth, setFitWidth] = useState(760);
+  const canvasAreaRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const zoomAnchor = useRef<{ fx: number; fy: number; cx: number; cy: number } | null>(null);
+  const documentRef = useRef(document);
+  documentRef.current = document;
+  /** State before a text field was focused; only recorded once something changes. */
+  const pendingSnapshot = useRef<StudioDocument | null>(null);
+  const rebuildTimer = useRef<number | undefined>(undefined);
+
+  const source: DocumentSource | undefined = useMemo(
+    () =>
+      document
+        ? documentSource(document, settings.defaultFontId || data.fonts[0]?.id || "")
+        : undefined,
+    [document, settings.defaultFontId, data.fonts]
+  );
+  const [contentDraft, setContentDraft] = useState(source?.text ?? "");
+  const contentFocused = useRef(false);
+
   useEffect(() => {
     let active = true;
     void loadFontVariants(data.fonts)
       .then(() => window.document.fonts?.load('400 28px "Caveat"'))
       .catch(() => {})
       .then(() => {
-        if (active) setFontRevision(v => v + 1);
+        if (!active) return;
+        invalidateTextLayouts();
+        setFontsReady(value => value + 1);
       });
     return () => {
       active = false;
     };
   }, [data.fonts]);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const documentRef = useRef(document);
-  const gestureRef = useRef<Gesture | null>(null);
-  /** State before a text field was focused; only recorded once something changes. */
-  const pendingSnapshot = useRef<StudioDocument | null>(null);
 
-  documentRef.current = document;
   const currentPage =
     document?.pages[
       Math.min(currentPageIndex, Math.max(0, (document?.pages.length ?? 1) - 1))
     ];
-  const selectedElement =
-    currentPage?.elements.find(element => element.id === selectedElementId) ??
-    null;
 
   useEffect(() => {
     if (!document) return;
@@ -179,9 +148,10 @@ export default function Editor({ documentId }: { documentId: string }) {
     setTitleDraft(document.title);
   }, [document?.id, document?.pages.length, document?.title]);
 
+  // Undo, redo and other tabs change the source; follow unless the user is typing.
   useEffect(() => {
-    setTextDraft(selectedElement?.type === "text" ? selectedElement.text : "");
-  }, [selectedElement?.id, selectedElement?.text, selectedElement?.type]);
+    if (!contentFocused.current && source) setContentDraft(source.text);
+  }, [source?.text]);
 
   const writeDocument = useCallback(
     (next: StudioDocument) => {
@@ -199,48 +169,90 @@ export default function Editor({ documentId }: { documentId: string }) {
     setRedoHistory([]);
   }, []);
 
-  const beginFieldEdit = useCallback(() => {
-    pendingSnapshot.current = documentRef.current
-      ? clone(documentRef.current)
-      : null;
-  }, []);
+  const pageLimit = planLimits(settings.plan).pages;
 
-  const commitFieldSnapshot = useCallback(() => {
-    const snapshot = pendingSnapshot.current;
-    if (!snapshot) return;
-    pendingSnapshot.current = null;
-    setUndoHistory(history => limitHistory([...history, snapshot]));
-    setRedoHistory([]);
-  }, []);
-
-  const mutateDocument = useCallback(
-    (recipe: (draft: StudioDocument) => void, record = true) => {
+  /**
+   * Rebuilds all pages from a changed source. If the result cannot be built
+   * (too many pages), the source is still saved so nothing typed is lost,
+   * and the pages stay as they were until the problem is solved.
+   */
+  const rebuild = useCallback(
+    (patch: Partial<DocumentSource>, record = true): BuildResult | null => {
       const current = documentRef.current;
-      if (!current) return;
+      if (!current) return null;
+      const base = documentSource(current, settings.defaultFontId || data.fonts[0]?.id || "");
+      const nextSource: DocumentSource = { ...base, ...patch, paper: clone(patch.paper ?? base.paper) };
+      const font = data.fonts.find(item => item.id === nextSource.fontId);
+      if (font) nextSource.fontStamp = font.updatedAt;
+      // Nothing changed (e.g. a field committing the value it already has).
+      if (
+        record &&
+        current.source &&
+        !buildErrorRef.current &&
+        JSON.stringify({ ...current.source, fontStamp: 0 }) ===
+          JSON.stringify({ ...nextSource, fontStamp: 0 })
+      )
+        return null;
+      const result = buildPages(nextSource, data.fonts, pageLimit, current.pages);
       if (record) saveSnapshot();
       const next = clone(current);
-      recipe(next);
+      next.source = nextSource;
+      if (result.ok) {
+        next.pages = result.pages;
+        setBuildError("");
+      } else {
+        setBuildError(buildFailureMessage(result, pageLimit));
+      }
       writeDocument(next);
+      return result;
     },
-    [saveSnapshot, writeDocument]
+    [data.fonts, pageLimit, saveSnapshot, settings.defaultFontId, writeDocument]
   );
 
-  const updateElement = useCallback(
-    (elementId: string, patch: Partial<PageElement>, record = true) => {
-      mutateDocument(draft => {
-        for (const page of draft.pages) {
-          const target = page.elements.find(
-            element => element.id === elementId
-          );
-          if (target) {
-            Object.assign(target, clampGeometry(patch));
-            break;
-          }
-        }
-      }, record);
-    },
-    [mutateDocument]
-  );
+  // When the handwriting changed (e.g. missing characters were added), the
+  // document is rebuilt once so it uses the new letters.
+  useEffect(() => {
+    const current = documentRef.current;
+    if (!fontsReady || !current?.source) return;
+    const font = data.fonts.find(item => item.id === current.source?.fontId);
+    if (!font || current.source.fontStamp === font.updatedAt) return;
+    const before = pagesSignature(current);
+    const result = buildPages({ ...current.source, fontStamp: font.updatedAt }, data.fonts, pageLimit, current.pages);
+    if (!result.ok) {
+      setBuildError(buildFailureMessage(result, pageLimit));
+      return;
+    }
+    const next = clone(current);
+    next.source = { ...current.source, fontStamp: font.updatedAt };
+    next.pages = result.pages;
+    if (pagesSignature(next) !== before || current.source.fontStamp !== font.updatedAt) writeDocument(next);
+  }, [fontsReady, data.fonts, pageLimit, writeDocument]);
+
+  const scheduleContentRebuild = (text: string) => {
+    window.clearTimeout(rebuildTimer.current);
+    rebuildTimer.current = window.setTimeout(() => {
+      const snapshot = pendingSnapshot.current;
+      pendingSnapshot.current = null;
+      if (snapshot) {
+        setUndoHistory(history => limitHistory([...history, snapshot]));
+        setRedoHistory([]);
+      }
+      rebuild({ text }, false);
+    }, REBUILD_DELAY);
+  };
+
+  useEffect(() => () => window.clearTimeout(rebuildTimer.current), []);
+
+  const applyContentNow = () => {
+    window.clearTimeout(rebuildTimer.current);
+    const snapshot = pendingSnapshot.current;
+    pendingSnapshot.current = null;
+    if (snapshot) {
+      setUndoHistory(history => limitHistory([...history, snapshot]));
+      setRedoHistory([]);
+      rebuild({ text: contentDraft }, false);
+    } else rebuild({ text: contentDraft });
+  };
 
   const undo = useCallback(() => {
     const current = documentRef.current;
@@ -248,10 +260,12 @@ export default function Editor({ documentId }: { documentId: string }) {
       toast.message(t.noUndo);
       return;
     }
+    window.clearTimeout(rebuildTimer.current);
     const snapshot = undoHistory[undoHistory.length - 1];
     setUndoHistory(history => history.slice(0, -1));
     setRedoHistory(history => limitHistory([...history, clone(current)]));
     writeDocument(snapshot);
+    setContentDraft(documentSource(snapshot).text);
   }, [undoHistory, writeDocument]);
 
   const redo = useCallback(() => {
@@ -260,374 +274,163 @@ export default function Editor({ documentId }: { documentId: string }) {
       toast.message(t.noRedo);
       return;
     }
+    window.clearTimeout(rebuildTimer.current);
     const snapshot = redoHistory[redoHistory.length - 1];
     setRedoHistory(history => history.slice(0, -1));
     setUndoHistory(history => limitHistory([...history, clone(current)]));
     writeDocument(snapshot);
+    setContentDraft(documentSource(snapshot).text);
   }, [redoHistory, writeDocument]);
 
-  const selectPage = (index: number) => {
-    setCurrentPageIndex(index);
-    setSelectedElementId(null);
-  };
-
-  const pageLimitReached = () => {
-    const limit = planLimits(settings.plan).pages;
-    if ((documentRef.current?.pages.length ?? 0) < limit) return false;
-    toast.error(t.pageLimit.replace("{count}", String(limit)), {
-      action: { label: t.plans, onClick: () => navigate("/abo") },
-    });
-    return true;
-  };
-
-  const addPage = (afterIndex = currentPageIndex) => {
-    if (!documentRef.current || pageLimitReached()) return;
-    const paper =
-      documentRef.current.pages[Math.max(0, afterIndex)]?.paper ??
-      settings.defaultPaper;
-    mutateDocument(draft =>
-      draft.pages.splice(afterIndex + 1, 0, createPage(paper))
-    );
-    setCurrentPageIndex(afterIndex + 1);
-    setSelectedElementId(null);
-    toast.success(t.pageAdded);
-  };
-
-  const duplicatePage = (index: number) => {
-    if (pageLimitReached()) return;
-    mutateDocument(draft => {
-      const source = draft.pages[index];
-      if (!source) return;
-      const duplicated = clone(source);
-      duplicated.id = uid();
-      duplicated.elements = duplicated.elements.map(element => ({
-        ...element,
-        id: uid(),
-      }));
-      draft.pages.splice(index + 1, 0, duplicated);
-    });
-    setCurrentPageIndex(index + 1);
-    setSelectedElementId(null);
-    toast.success(t.pageDuplicated);
-  };
-
-  const deletePage = (index: number) => {
-    if (!document || document.pages.length <= 1) {
-      toast.error(t.onePageRequired);
-      return;
-    }
-    if (!window.confirm(t.deletePageConfirm)) return;
-    mutateDocument(draft => draft.pages.splice(index, 1));
-    setCurrentPageIndex(Math.max(0, index - 1));
-    setSelectedElementId(null);
-    toast.success(t.pageDeleted);
-  };
-
-  const movePage = (index: number, direction: -1 | 1) => {
-    mutateDocument(draft => {
-      const target = index + direction;
-      if (target < 0 || target >= draft.pages.length) return;
-      [draft.pages[index], draft.pages[target]] = [
-        draft.pages[target],
-        draft.pages[index],
-      ];
-    });
-    setCurrentPageIndex(index + direction);
-  };
-
-  const duplicateElement = () => {
-    if (!currentPage || !selectedElement) return;
-    const next = {
-      ...clone(selectedElement),
-      id: uid(),
-      x: selectedElement.x + 18,
-      y: selectedElement.y + 18,
-    };
-    mutateDocument(draft => draft.pages[currentPageIndex]?.elements.push(next));
-    setSelectedElementId(next.id);
-  };
-
-  const deleteElement = () => {
-    if (!selectedElement) return;
-    mutateDocument(draft => {
-      for (const page of draft.pages)
-        page.elements = page.elements.filter(
-          element => element.id !== selectedElement.id
-        );
-    });
-    setSelectedElementId(null);
-  };
-
-  const applyText = () => {
-    if (selectedElement?.type !== "text" || textDraft === selectedElement.text)
-      return;
-    updateElement(selectedElement.id, { text: textDraft });
-  };
-
-  /**
-   * Where continued text sits on a following page: on a sheet with a writing
-   * grid it starts on the first writing line, otherwise near the top. Width,
-   * horizontal position and all text formatting stay those of the source block.
-   */
-  const continuationGeometry = (element: PageElement, paper: PaperSettings) => {
-    const page = pagePixelDimensions(paper);
-    const sheet = textBoxOnPaper(paper, element.fontId, element.fontSize);
-    const y = sheet
-      ? sheet.y
-      : Math.max(0, Math.min(element.y, page.height * 0.15));
-    const bottom = sheet
-      ? sheet.y + sheet.height
-      : page.height - Math.max(40, mmToPx(paper.margin));
-    const height = Math.max(
-      lineHeightPx(element.fontSize, element.lineHeight),
-      bottom - y
-    );
-    return { y, height };
-  };
-
-  /** Page chunks of the selected block: what stays here and what follows. */
-  const continuationPlan = (element: PageElement, paper: PaperSettings) => {
-    const next = { ...element, ...continuationGeometry(element, paper) };
-    return paginateText(
-      element,
-      textHeightOnPage(element, paper),
-      textHeightOnPage(next, paper)
-    );
-  };
-
-  /**
-   * Moves overflowing text of the selected block to new pages after the current
-   * one. "next" creates one page that takes all remaining text; "all" creates
-   * as many pages as needed. Nothing changes unless the whole text is kept.
-   */
-  const continueText = (mode: "next" | "all") => {
-    if (!selectedElement || selectedElement.type !== "text" || !currentPage)
-      return;
-    const paper = currentPage.paper;
-    const chunks = continuationPlan(selectedElement, paper);
-    if (!chunks) {
-      toast.error(t.continuationTooLong);
-      return;
-    }
-    if (chunks.length < 2) {
-      toast.message(t.continuationFailed);
-      return;
-    }
-    const texts =
-      mode === "all"
-        ? chunks
-        : [
-            chunks[0],
-            splitTextForHeight(
-              selectedElement,
-              textHeightOnPage(selectedElement, paper)
-            ).overflow,
-          ];
-    const squash = (value: string) => value.replace(/\s+/g, "");
-    if (squash(texts.join("")) !== squash(selectedElement.text)) {
-      toast.error(t.continuationFailed);
-      return;
-    }
-    const newPages = texts.length - 1;
-    const limit = planLimits(settings.plan).pages;
-    if ((documentRef.current?.pages.length ?? 0) + newPages > limit) {
-      toast.error(
-        t.continuationPageLimit
-          .replace("{needed}", String(newPages))
-          .replace("{count}", String(limit)),
-        { action: { label: t.plans, onClick: () => navigate("/abo") } }
-      );
-      return;
-    }
-    const geometry = continuationGeometry(selectedElement, paper);
-    const continuations = texts.slice(1).map(text => ({
-      ...clone(selectedElement),
-      id: uid(),
-      text,
-      ...geometry,
-    }));
-    mutateDocument(draft => {
-      const page = draft.pages[currentPageIndex];
-      const element = page?.elements.find(
-        item => item.id === selectedElement.id
-      );
-      if (element) element.text = texts[0];
-      const added = continuations.map(continuation => {
-        const nextPage = createPage(page?.paper ?? paper);
-        nextPage.elements.push(continuation);
-        return nextPage;
+  /** A new page is a page break at the end of the content. */
+  const addPage = () => {
+    if ((documentRef.current?.pages.length ?? 0) >= pageLimit) {
+      toast.error(t.pageLimit.replace("{count}", String(pageLimit)), {
+        action: { label: t.plans, onClick: () => navigate("/abo") },
       });
-      draft.pages.splice(currentPageIndex + 1, 0, ...added);
-    });
-    setCurrentPageIndex(currentPageIndex + 1);
-    setSelectedElementId(continuations[0].id);
-    toast.success(
-      t.continuationDone.replace("{count}", String(continuations.length))
-    );
-  };
-
-  const applyPaper = (paper: StudioPage["paper"]) => {
-    if (!currentPage) return;
-    mutateDocument(draft => {
-      if (draft.pages[currentPageIndex])
-        draft.pages[currentPageIndex].paper = paper;
-    });
-  };
-
-  const applyTemplate = (templateId: string) => {
-    const template = data.templates.find(item => item.id === templateId);
-    if (!template || !currentPage) return;
-    applyPaper(clone(template.paper));
-    toast.success(t.templateApplied);
-  };
-
-  const updateGesture = (event: PointerEvent<HTMLDivElement>) => {
-    const gesture = gestureRef.current;
-    const page = currentPage;
-    const stage = stageRef.current;
-    if (!gesture || !page || !stage) return;
-    const rect = stage.getBoundingClientRect();
-    const base = pagePixelDimensions(page.paper);
-    const deltaX =
-      ((event.clientX - gesture.startClientX) / rect.width) * base.width;
-    const deltaY =
-      ((event.clientY - gesture.startClientY) / rect.height) * base.height;
-    if (!gesture.recorded && (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1)) {
-      saveSnapshot();
-      gesture.recorded = true;
-    }
-    if (!gesture.recorded) return;
-    if (gesture.mode === "move")
-      updateElement(
-        gesture.elementId,
-        {
-          x: Math.max(-base.width * 0.3, gesture.startX + deltaX),
-          y: Math.max(-base.height * 0.2, gesture.startY + deltaY),
-        },
-        false
-      );
-    else
-      updateElement(
-        gesture.elementId,
-        {
-          width: Math.max(20, gesture.startWidth + deltaX),
-          height: Math.max(18, gesture.startHeight + deltaY),
-        },
-        false
-      );
-  };
-
-  const startGesture = (
-    event: PointerEvent<HTMLDivElement>,
-    element: PageElement,
-    mode: Gesture["mode"]
-  ) => {
-    event.stopPropagation();
-    if (element.locked) {
-      setSelectedElementId(element.id);
       return;
     }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setSelectedElementId(element.id);
-    gestureRef.current = {
-      elementId: element.id,
-      mode,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      startX: element.x,
-      startY: element.y,
-      startWidth: element.width,
-      startHeight: element.height,
-      recorded: false,
-    };
-  };
-
-  const endGesture = () => {
-    gestureRef.current = null;
+    const text = `${contentDraft.replace(/\s+$/, "")}\n[[SF:PAGEBREAK/]]`;
+    setContentDraft(text);
+    const result = rebuild({ text });
+    if (result?.ok) {
+      setCurrentPageIndex(result.pages.length - 1);
+      toast.success(t.pageAdded);
+    }
   };
 
   const saveTitle = () => {
-    if (
-      !document ||
-      !titleDraft.trim() ||
-      titleDraft.trim() === document.title
-    ) {
+    if (!document || !titleDraft.trim() || titleDraft.trim() === document.title) {
       setTitleDraft(document?.title ?? "");
       return;
     }
-    // The change itself was already recorded when typing started.
-    mutateDocument(draft => {
-      draft.title = titleDraft.trim().slice(0, 100);
-    }, false);
+    const next = clone(document);
+    next.title = titleDraft.trim().slice(0, 100);
+    writeDocument(next);
+  };
+
+  /* ---------------- zoom ---------------- */
+
+  useEffect(() => {
+    const area = canvasAreaRef.current;
+    if (!area || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const style = getComputedStyle(area);
+      const inner =
+        area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      setFitWidth(Math.max(200, Math.min(760, inner)));
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [showAllPages]);
+
+  const changeZoom = (next: number, anchor?: { clientX: number; clientY: number }) => {
+    const area = canvasAreaRef.current;
+    const stage = stageRef.current;
+    const target = clampZoom(next);
+    if (area && stage) {
+      const rect = stage.getBoundingClientRect();
+      const areaRect = area.getBoundingClientRect();
+      const cx = anchor ? anchor.clientX : areaRect.left + areaRect.width / 2;
+      const cy = anchor ? anchor.clientY : areaRect.top + areaRect.height / 2;
+      // Remember which point of the paper is under the cursor (or the centre).
+      zoomAnchor.current = {
+        fx: (cx - rect.left) / rect.width,
+        fy: (cy - rect.top) / rect.height,
+        cx: cx - areaRect.left,
+        cy: cy - areaRect.top,
+      };
+    }
+    setZoom(target);
+  };
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchor.current;
+    const area = canvasAreaRef.current;
+    const stage = stageRef.current;
+    if (!anchor || !area || !stage) return;
+    zoomAnchor.current = null;
+    const areaRect = area.getBoundingClientRect();
+    const rect = stage.getBoundingClientRect();
+    // Keep that point of the paper where it was.
+    area.scrollLeft += rect.left - areaRect.left + anchor.fx * rect.width - anchor.cx;
+    area.scrollTop += rect.top - areaRect.top + anchor.fy * rect.height - anchor.cy;
+  }, [zoom]);
+
+  const onWheel = (event: WheelEvent<HTMLElement>) => {
+    // Trackpad pinch arrives as wheel + ctrlKey; Ctrl/Cmd + wheel zooms too.
+    if (!(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0025));
+    changeZoom(zoom * factor, event);
+  };
+
+  // React wheel listeners are passive; a native one is needed to stop page zoom.
+  useEffect(() => {
+    const area = canvasAreaRef.current;
+    if (!area) return;
+    const stop = (event: globalThis.WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) event.preventDefault();
+    };
+    area.addEventListener("wheel", stop, { passive: false });
+    return () => area.removeEventListener("wheel", stop);
+  }, [showAllPages]);
+
+  /* ---------------- export ---------------- */
+
+  const missingInDocument = (current: StudioDocument): MissingCharacter[] => {
+    const seen = new Map<string, MissingCharacter>();
+    for (const page of current.pages)
+      for (const element of page.elements) {
+        if (element.type !== "text" || !element.text) continue;
+        const { items } = layoutTextElement(element, data.fonts);
+        for (const item of missingCharacters(items, fontSource(element.fontId, data.fonts)))
+          seen.set(item.ch, item);
+      }
+    return [...seen.values()];
+  };
+
+  const requestExport = () => {
+    if (!document) return;
+    const missing = missingInDocument(document);
+    if (missing.length) setMissingForExport(missing);
+    else setExportOpen(true);
   };
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (!settings.shortcuts || isTextInput(event.target)) return;
+    if (!settings.shortcuts) return;
     const modifier = event.ctrlKey || event.metaKey;
+    if (modifier && (event.key === "+" || event.key === "=")) {
+      event.preventDefault();
+      changeZoom(zoom * ZOOM_STEP);
+      return;
+    }
+    if (modifier && event.key === "-") {
+      event.preventDefault();
+      changeZoom(zoom / ZOOM_STEP);
+      return;
+    }
+    if (modifier && event.key === "0") {
+      event.preventDefault();
+      changeZoom(1);
+      return;
+    }
+    if (isTextInput(event.target)) return;
     if (modifier && event.key.toLowerCase() === "z") {
       event.preventDefault();
       if (event.shiftKey) redo();
       else undo();
-      return;
-    }
-    if (modifier && event.key.toLowerCase() === "d" && selectedElement) {
-      event.preventDefault();
-      duplicateElement();
-      return;
-    }
-    if (
-      (event.key === "Delete" || event.key === "Backspace") &&
-      selectedElement
-    ) {
-      event.preventDefault();
-      deleteElement();
     }
   };
 
-  const activePageNumber = currentPageIndex + 1;
-  const missing = useMemo(
-    () =>
-      selectedElement?.type === "text"
-        ? missingGlyphs(
-            selectedElement.text,
-            selectedElement.fontId,
-            data.fonts
-          )
-        : [],
-    [data.fonts, selectedElement]
-  );
-  const overflow =
-    selectedElement?.type === "text" && currentPage
-      ? splitTextForHeight(
-          selectedElement,
-          textHeightOnPage(selectedElement, currentPage.paper)
-        ).overflow
-      : "";
-  const continuationPages = useMemo(() => {
-    if (!overflow || !selectedElement || !currentPage) return 0;
-    const chunks = continuationPlan(selectedElement, currentPage.paper);
-    return chunks ? chunks.length - 1 : 0;
+  const sourceFont = data.fonts.find(font => font.id === source?.fontId);
+  const missingHere = useMemo(() => {
+    void fontsReady;
+    return document ? missingInDocument(document) : [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overflow, selectedElement, currentPage, fontRevision]);
-  // Every text block on the page is checked, not only the selected one.
-  const overflowingIds = useMemo(() => {
-    void fontRevision;
-    return new Set(
-      (currentPage?.elements ?? [])
-        .filter(
-          element =>
-            element.type === "text" &&
-            element.text &&
-            splitTextForHeight(
-              element,
-              textHeightOnPage(element, currentPage!.paper)
-            ).overflow
-        )
-        .map(element => element.id)
-    );
-  }, [currentPage, fontRevision]);
+  }, [document, data.fonts, fontsReady]);
 
-  if (!document || !currentPage) {
+  if (!document || !currentPage || !source) {
     return (
       <div className="editor-empty">
         <EmptyState
@@ -650,9 +453,11 @@ export default function Editor({ documentId }: { documentId: string }) {
     );
   }
 
-  const pageBase = pagePixelDimensions(currentPage.paper);
+  const activePageNumber = currentPageIndex + 1;
+  const dimensions = paperDimensions(currentPage.paper);
   const stageStyle = {
-    "--page-ratio": `${paperDimensions(currentPage.paper).width} / ${paperDimensions(currentPage.paper).height}`,
+    "--page-ratio": `${dimensions.width} / ${dimensions.height}`,
+    width: `${Math.round(fitWidth * zoom)}px`,
   } as CSSProperties;
 
   return (
@@ -671,21 +476,14 @@ export default function Editor({ documentId }: { documentId: string }) {
           <span className="sr-only">{t.changeTitle}</span>
           <input
             value={titleDraft}
-            onFocus={beginFieldEdit}
             onChange={event => {
               const value = event.target.value;
               setTitleDraft(value);
-              if (value.trim()) {
-                commitFieldSnapshot();
-                mutateDocument(draft => {
-                  draft.title = value.slice(0, 100);
-                }, false);
-              }
+              const current = documentRef.current;
+              if (current && value.trim())
+                writeDocument({ ...current, title: value.slice(0, 100) });
             }}
-            onBlur={() => {
-              pendingSnapshot.current = null;
-              saveTitle();
-            }}
+            onBlur={saveTitle}
             onKeyDown={event => {
               if (event.key === "Enter") event.currentTarget.blur();
             }}
@@ -694,22 +492,12 @@ export default function Editor({ documentId }: { documentId: string }) {
           />
         </label>
         <div className="editor-header-actions">
-          <span className={`editor-save ${saveStatus}`}>{t.saveState}</span>
-          <button
-            className="btn secondary small"
-            onClick={undo}
-            disabled={!undoHistory.length}
-            title={t.undo}
-          >
+          <span className="editor-save">{t.saveState}</span>
+          <button className="btn secondary small" onClick={undo} disabled={!undoHistory.length} title={t.undo}>
             <Undo2 size={16} />
             {t.undo}
           </button>
-          <button
-            className="btn secondary small"
-            onClick={redo}
-            disabled={!redoHistory.length}
-            title={t.redo}
-          >
+          <button className="btn secondary small" onClick={redo} disabled={!redoHistory.length} title={t.redo}>
             <Redo2 size={16} />
             {t.redo}
           </button>
@@ -720,10 +508,7 @@ export default function Editor({ documentId }: { documentId: string }) {
             <PanelRight size={16} />
             {showAllPages ? t.editPage : t.overview}
           </button>
-          <button
-            className="btn primary small"
-            onClick={() => setExportOpen(true)}
-          >
+          <button className="btn primary small" onClick={requestExport}>
             <FileImage size={16} />
             {t.export}
           </button>
@@ -737,86 +522,36 @@ export default function Editor({ documentId }: { documentId: string }) {
               <span className="eyebrow">{t.pages}</span>
               <strong>{document.pages.length}</strong>
             </div>
-            <button
-              className="icon-btn"
-              title={t.addPage}
-              aria-label={t.addPage}
-              onClick={() => addPage()}
-            >
+            <button className="icon-btn" title={t.addPage} aria-label={t.addPage} onClick={addPage}>
               <Plus size={17} />
             </button>
           </div>
           <div className="page-list">
             {document.pages.map((page, index) => (
-              <article
-                key={page.id}
-                className={`page-thumb ${index === currentPageIndex ? "active" : ""}`}
-              >
+              <article key={page.id} className={`page-thumb ${index === currentPageIndex ? "active" : ""}`}>
                 <button
                   className="page-thumb-main"
-                  onClick={() => selectPage(index)}
+                  onClick={() => setCurrentPageIndex(index)}
                   aria-current={index === currentPageIndex ? "page" : undefined}
                 >
-                  <PaperPreview
-                    page={page}
-                    fonts={data.fonts}
-                    pageNumber={index + 1}
-                    delay={250}
-                  />
+                  <PaperPreview page={page} fonts={data.fonts} pageNumber={index + 1} delay={250} revision={fontsReady} />
                   <span>
                     {t.page} {index + 1}
                   </span>
                 </button>
-                <div className="page-actions">
-                  <button
-                    className="icon-btn"
-                    onClick={() => movePage(index, -1)}
-                    disabled={index === 0}
-                    title={t.movePageUp}
-                    aria-label={t.movePageUp}
-                  >
-                    <ChevronUp size={14} />
-                  </button>
-                  <button
-                    className="icon-btn"
-                    onClick={() => movePage(index, 1)}
-                    disabled={index === document.pages.length - 1}
-                    title={t.movePageDown}
-                    aria-label={t.movePageDown}
-                  >
-                    <ChevronDown size={14} />
-                  </button>
-                  <button
-                    className="icon-btn"
-                    onClick={() => duplicatePage(index)}
-                    title={t.duplicatePage}
-                    aria-label={t.duplicatePage}
-                  >
-                    <Copy size={14} />
-                  </button>
-                  <button
-                    className="icon-btn danger"
-                    onClick={() => deletePage(index)}
-                    title={t.deletePage}
-                    aria-label={t.deletePage}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
               </article>
             ))}
           </div>
-          <button
-            className="btn secondary small page-add"
-            onClick={() => addPage()}
-          >
+          <button className="btn secondary small page-add" onClick={addPage}>
             <Plus size={16} />
             {t.addPage}
           </button>
         </aside>
 
         <main
-          className={`editor-canvas-area ${showAllPages ? "overview" : ""}`}
+          ref={canvasAreaRef}
+          className={`editor-canvas-area ${showAllPages ? "overview" : ""} ${zoom > 1 ? "zoomed" : ""}`}
+          onWheel={showAllPages ? undefined : onWheel}
         >
           {showAllPages ? (
             <div className="all-pages-preview">
@@ -825,15 +560,11 @@ export default function Editor({ documentId }: { documentId: string }) {
                   className={`all-page-card ${index === currentPageIndex ? "active" : ""}`}
                   key={page.id}
                   onClick={() => {
-                    selectPage(index);
+                    setCurrentPageIndex(index);
                     setShowAllPages(false);
                   }}
                 >
-                  <PaperPreview
-                    page={page}
-                    fonts={data.fonts}
-                    pageNumber={index + 1}
-                  />
+                  <PaperPreview page={page} fonts={data.fonts} pageNumber={index + 1} revision={fontsReady} />
                   <span>
                     {t.page} {index + 1}
                   </span>
@@ -842,524 +573,171 @@ export default function Editor({ documentId }: { documentId: string }) {
             </div>
           ) : (
             <div className="page-workspace">
-              <div
-                className="page-stage"
-                ref={stageRef}
-                style={stageStyle}
-                onPointerMove={updateGesture}
-                onPointerUp={endGesture}
-                onPointerCancel={endGesture}
-                onPointerDown={() => setSelectedElementId(null)}
-              >
+              <div className="zoom-controls" role="group" aria-label={t.zoom}>
+                <button
+                  className="icon-btn"
+                  onClick={() => changeZoom(zoom / ZOOM_STEP)}
+                  disabled={zoom <= ZOOM_MIN}
+                  aria-label={t.zoomOut}
+                  title={t.zoomOut}
+                >
+                  <ZoomOut size={16} />
+                </button>
+                <button className="zoom-value" onClick={() => changeZoom(1)} title={t.zoomFit} aria-label={t.zoomFit}>
+                  {Math.round(zoom * 100)} %
+                </button>
+                <button
+                  className="icon-btn"
+                  onClick={() => changeZoom(zoom * ZOOM_STEP)}
+                  disabled={zoom >= ZOOM_MAX}
+                  aria-label={t.zoomIn}
+                  title={t.zoomIn}
+                >
+                  <ZoomIn size={16} />
+                </button>
+                <button className="icon-btn" onClick={() => changeZoom(1)} aria-label={t.zoomFit} title={t.zoomFit}>
+                  <Maximize size={15} />
+                </button>
+              </div>
+              <div className="page-stage" ref={stageRef} style={stageStyle}>
                 <PaperPreview
                   page={currentPage}
                   fonts={data.fonts}
                   pageNumber={activePageNumber}
                   className="editor-paper"
+                  revision={fontsReady}
                 />
-                <div
-                  className="element-overlay"
-                  aria-label={`${t.page} ${activePageNumber}`}
-                >
-                  {currentPage.elements.map(element => (
-                    <div
-                      key={element.id}
-                      className={`canvas-element ${selectedElementId === element.id ? "selected" : ""} type-${element.type} ${element.locked ? "locked" : ""} ${overflowingIds.has(element.id) ? "overflowing" : ""}`}
-                      style={{
-                        left: `${(element.x / pageBase.width) * 100}%`,
-                        top: `${(element.y / pageBase.height) * 100}%`,
-                        width: `${(element.width / pageBase.width) * 100}%`,
-                        height: `${(element.height / pageBase.height) * 100}%`,
-                        transform: `rotate(${element.rotation}deg)`,
-                      }}
-                      onPointerDown={event =>
-                        startGesture(event, element, "move")
-                      }
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={event => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setSelectedElementId(element.id);
-                        }
-                      }}
-                      aria-label={`${elementLabels[element.type]} ${t.selected}`}
-                    >
-                      <span className="canvas-element-label">
-                        {element.locked ? (
-                          <Lock size={11} />
-                        ) : (
-                          <Move size={11} />
-                        )}
-                        {element.type === "text"
-                          ? element.text.slice(0, 34) || t.text
-                          : elementLabels[element.type]}
-                      </span>
-                      {overflowingIds.has(element.id) && (
-                        <span
-                          className="overflow-badge"
-                          title={t.overflowBadge}
-                          aria-label={t.overflowBadge}
-                        >
-                          {t.overflowShort}
-                        </span>
-                      )}
-                      {selectedElementId === element.id && !element.locked && (
-                        <button
-                          type="button"
-                          className="resize-handle"
-                          onPointerDown={event =>
-                            startGesture(
-                              event as unknown as PointerEvent<HTMLDivElement>,
-                              element,
-                              "resize"
-                            )
-                          }
-                          aria-label={t.dimensions}
-                        >
-                          <Maximize2 size={12} />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
               </div>
               <p className="page-caption">
-                {t.page} {activePageNumber} ·{" "}
-                {paperDimensions(currentPage.paper).width} ×{" "}
-                {paperDimensions(currentPage.paper).height} mm
+                {t.page} {activePageNumber} · {dimensions.width} × {dimensions.height} mm
               </p>
             </div>
           )}
         </main>
 
-        <aside
-          className="editor-properties"
-          aria-label={editorDefaults.properties}
-        >
+        <aside className="editor-properties" aria-label={editorDefaults.properties}>
           <section className="properties-section">
             <div className="editor-panel-heading">
               <div>
-                <span className="eyebrow">{t.elementSettings}</span>
-                <strong>
-                  {selectedElement ? elementLabels[selectedElement.type] : "—"}
-                </strong>
+                <span className="eyebrow">{t.documentSettings}</span>
+                <strong>{t.wholeDocument}</strong>
               </div>
-              {selectedElement && (
-                <div className="properties-actions">
+            </div>
+            <div className="element-form">
+              <label className="field">
+                <span>{t.textContent}</span>
+                <textarea
+                  aria-label={t.textContent}
+                  value={contentDraft}
+                  onFocus={() => {
+                    contentFocused.current = true;
+                    if (!pendingSnapshot.current && documentRef.current)
+                      pendingSnapshot.current = clone(documentRef.current);
+                  }}
+                  onChange={event => {
+                    const value = event.target.value.slice(0, MAX_SOURCE_LENGTH);
+                    setContentDraft(value);
+                    scheduleContentRebuild(value);
+                  }}
+                  onBlur={() => {
+                    contentFocused.current = false;
+                  }}
+                  rows={9}
+                  maxLength={MAX_SOURCE_LENGTH}
+                />
+              </label>
+              <SfStatus text={contentDraft} />
+              <button className="btn secondary small text-apply" onClick={applyContentNow}>
+                <RefreshCw size={14} />
+                {t.applyText}
+              </button>
+              {buildError && (
+                <p className="glyph-warning build-error" role="alert">
+                  <AlertTriangle size={14} /> {buildError} {t.notUpdated}
+                </p>
+              )}
+              <label className="field">
+                <span>{t.font}</span>
+                <select
+                  aria-label={t.font}
+                  value={source.fontId}
+                  onChange={event => rebuild({ fontId: event.target.value })}
+                >
+                  {!data.fonts.some(font => font.id === source.fontId) && (
+                    <option value={source.fontId} disabled>
+                      {t.retiredFont}
+                    </option>
+                  )}
+                  {data.fonts.map(font => (
+                    <option value={font.id} key={font.id}>
+                      {font.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {missingHere.length > 0 && sourceFont && (
+                <div className="glyph-warning">
+                  <p>
+                    {t.missingGlyphs} <strong>{missingHere.map(item => item.ch).join(" ")}</strong>
+                  </p>
                   <button
-                    className={`icon-btn ${selectedElement.locked ? "active" : ""}`}
-                    onClick={() =>
-                      updateElement(selectedElement.id, {
-                        locked: !selectedElement.locked,
-                      })
-                    }
-                    title={
-                      selectedElement.locked ? t.unlockElement : t.lockElement
-                    }
-                    aria-label={
-                      selectedElement.locked ? t.unlockElement : t.lockElement
-                    }
-                    aria-pressed={!!selectedElement.locked}
+                    className="btn secondary small"
+                    onClick={() => navigate(addCharactersHref(sourceFont.id, missingHere, `/dokumente/${document.id}`))}
                   >
-                    {selectedElement.locked ? (
-                      <Lock size={16} />
-                    ) : (
-                      <LockOpen size={16} />
-                    )}
-                  </button>
-                  <button
-                    className="icon-btn"
-                    onClick={duplicateElement}
-                    title={t.duplicateElement}
-                    aria-label={t.duplicateElement}
-                  >
-                    <Copy size={16} />
-                  </button>
-                  <button
-                    className="icon-btn danger"
-                    onClick={deleteElement}
-                    title={t.deleteElement}
-                    aria-label={t.deleteElement}
-                  >
-                    <Trash2 size={16} />
+                    <PenLine size={14} /> {t.addMissing}
                   </button>
                 </div>
               )}
-            </div>
-            {!selectedElement ? (
-              <p className="properties-empty">{t.noElement}</p>
-            ) : (
-              <div className="element-form">
-                {selectedElement.type === "text" && (
-                  <>
-                    <label className="field">
-                      <span>{t.textContent}</span>
-                      <textarea
-                        aria-label={t.textContent}
-                        value={textDraft}
-                        onFocus={beginFieldEdit}
-                        onChange={event => {
-                          commitFieldSnapshot();
-                          setTextDraft(event.target.value);
-                          updateElement(
-                            selectedElement.id,
-                            { text: event.target.value.slice(0, 100000) },
-                            false
-                          );
-                        }}
-                        onBlur={() => {
-                          pendingSnapshot.current = null;
-                          applyText();
-                        }}
-                        rows={5}
-                        maxLength={100000}
-                      />
-                    </label>
+              <div className="format-grid">
+                <label className="field">
+                  <span>{t.color}</span>
+                  <input
+                    type="color"
+                    value={source.color}
+                    onChange={event => rebuild({ color: event.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>{t.size}</span>
+                  <NumberField
+                    value={source.fontSize}
+                    min={10}
+                    max={96}
+                    onChange={value => rebuild({ fontSize: value })}
+                  />
+                </label>
+                <div className="align-controls" role="group" aria-label={t.alignment}>
+                  {(
+                    [
+                      ["left", AlignLeft, t.left],
+                      ["center", AlignCenter, t.center],
+                      ["right", AlignRight, t.right],
+                    ] as const
+                  ).map(([value, Icon, label]) => (
                     <button
-                      className="btn secondary small text-apply"
-                      onClick={applyText}
+                      key={value}
+                      className={`icon-btn ${source.align === value ? "active" : ""}`}
+                      onClick={() => rebuild({ align: value })}
+                      aria-label={label}
+                      aria-pressed={source.align === value}
+                      title={label}
                     >
-                      {t.applyText}
+                      <Icon size={16} />
                     </button>
-                    <label className="field">
-                      <span>{t.font}</span>
-                      <select
-                        aria-label={t.font}
-                        value={selectedElement.fontId}
-                        onChange={event =>
-                          updateElement(selectedElement.id, {
-                            fontId: event.target.value,
-                          })
-                        }
-                      >
-                        {!data.fonts.some(
-                          font => font.id === selectedElement.fontId
-                        ) && (
-                          <option value={selectedElement.fontId} disabled>
-                            {t.retiredFont}
-                          </option>
-                        )}
-                        {data.fonts.map(font => (
-                          <option value={font.id} key={font.id}>
-                            {font.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {missing.length > 0 && (
-                      <p className="glyph-warning">
-                        {t.missingGlyphs} <strong>{missing.join(" ")}</strong>
-                      </p>
-                    )}
-                    {overflow && (
-                      <div className="overflow-warning">
-                        <p>
-                          {t.overflow}{" "}
-                          {t.overflowHidden.replace(
-                            "{count}",
-                            String(
-                              Array.from(overflow.replace(/\s+/g, "")).length
-                            )
-                          )}
-                        </p>
-                        <button
-                          className="btn secondary small"
-                          onClick={() => continueText("next")}
-                        >
-                          <FilePlus2 size={15} />
-                          {t.continueOnNext}
-                        </button>
-                        {continuationPages > 1 && (
-                          <button
-                            className="btn secondary small"
-                            onClick={() => continueText("all")}
-                          >
-                            <FilePlus2 size={15} />
-                            {t.continueAll.replace(
-                              "{count}",
-                              String(continuationPages)
-                            )}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-                {selectedElement.type === "checkbox" && (
-                  <label className="editor-check">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(selectedElement.checked)}
-                      onChange={event =>
-                        updateElement(selectedElement.id, {
-                          checked: event.target.checked,
-                        })
-                      }
-                    />
-                    {t.checked}
-                  </label>
-                )}
-                <div className="format-grid">
-                  <label className="field">
-                    <span>{t.color}</span>
-                    <input
-                      type="color"
-                      value={selectedElement.color}
-                      onChange={event =>
-                        updateElement(selectedElement.id, {
-                          color: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  {selectedElement.type === "text" && (
-                    <>
-                      <label className="field">
-                        <span>{t.size}</span>
-                        <NumberField
-                          value={selectedElement.fontSize}
-                          min={8}
-                          max={180}
-                          onChange={value =>
-                            updateElement(selectedElement.id, {
-                              fontSize: value,
-                            })
-                          }
-                        />
-                      </label>
-                      <div className="format-toggles">
-                        <button
-                          className={`icon-btn ${selectedElement.bold ? "active" : ""}`}
-                          onClick={() =>
-                            updateElement(selectedElement.id, {
-                              bold: !selectedElement.bold,
-                            })
-                          }
-                          aria-label={t.bold}
-                          title={t.bold}
-                        >
-                          <Bold size={16} />
-                        </button>
-                        <button
-                          className={`icon-btn ${selectedElement.italic ? "active" : ""}`}
-                          onClick={() =>
-                            updateElement(selectedElement.id, {
-                              italic: !selectedElement.italic,
-                            })
-                          }
-                          aria-label={t.italic}
-                          title={t.italic}
-                        >
-                          <Italic size={16} />
-                        </button>
-                      </div>
-                      <div
-                        className="align-controls"
-                        role="group"
-                        aria-label={t.alignment}
-                      >
-                        <button
-                          className={`icon-btn ${selectedElement.align === "left" ? "active" : ""}`}
-                          onClick={() =>
-                            updateElement(selectedElement.id, { align: "left" })
-                          }
-                          aria-label={t.left}
-                          title={t.left}
-                        >
-                          <AlignLeft size={16} />
-                        </button>
-                        <button
-                          className={`icon-btn ${selectedElement.align === "center" ? "active" : ""}`}
-                          onClick={() =>
-                            updateElement(selectedElement.id, {
-                              align: "center",
-                            })
-                          }
-                          aria-label={t.center}
-                          title={t.center}
-                        >
-                          <AlignCenter size={16} />
-                        </button>
-                        <button
-                          className={`icon-btn ${selectedElement.align === "right" ? "active" : ""}`}
-                          onClick={() =>
-                            updateElement(selectedElement.id, {
-                              align: "right",
-                            })
-                          }
-                          aria-label={t.right}
-                          title={t.right}
-                        >
-                          <AlignRight size={16} />
-                        </button>
-                      </div>
-                      <label className="field">
-                        <span>{t.lineHeight}</span>
-                        <NumberField
-                          value={selectedElement.lineHeight}
-                          min={0.7}
-                          max={3}
-                          decimals={1}
-                          onChange={value =>
-                            updateElement(selectedElement.id, {
-                              lineHeight: value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{t.letterSpacing}</span>
-                        <NumberField
-                          value={selectedElement.letterSpacing}
-                          min={-10}
-                          max={50}
-                          decimals={1}
-                          onChange={value =>
-                            updateElement(selectedElement.id, {
-                              letterSpacing: value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{t.wordSpacing}</span>
-                        <NumberField
-                          value={selectedElement.wordSpacing ?? 0}
-                          min={-50}
-                          max={200}
-                          decimals={1}
-                          onChange={value =>
-                            updateElement(selectedElement.id, {
-                              wordSpacing: value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{t.widthScale}</span>
-                        <NumberField
-                          value={selectedElement.widthScale ?? 100}
-                          min={30}
-                          max={300}
-                          onChange={value =>
-                            updateElement(selectedElement.id, {
-                              widthScale: value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{t.slant}</span>
-                        <NumberField
-                          value={selectedElement.slant ?? 0}
-                          min={-45}
-                          max={45}
-                          decimals={1}
-                          onChange={value =>
-                            updateElement(selectedElement.id, { slant: value })
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{t.paragraphSpacing}</span>
-                        <NumberField
-                          value={selectedElement.paragraphSpacing}
-                          min={0}
-                          max={80}
-                          onChange={value =>
-                            updateElement(selectedElement.id, {
-                              paragraphSpacing: value,
-                            })
-                          }
-                        />
-                      </label>
-                    </>
-                  )}
+                  ))}
                 </div>
-                <fieldset
-                  className="geometry-grid"
-                  disabled={!!selectedElement.locked}
-                >
-                  <span className="field-label">{t.position}</span>
-                  <label className="field">
-                    <span>{t.x}</span>
-                    <NumberField
-                      value={selectedElement.x}
-                      min={-3000}
-                      max={3000}
-                      onChange={value =>
-                        updateElement(selectedElement.id, { x: value })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>{t.y}</span>
-                    <NumberField
-                      value={selectedElement.y}
-                      min={-3000}
-                      max={3000}
-                      onChange={value =>
-                        updateElement(selectedElement.id, { y: value })
-                      }
-                    />
-                  </label>
-                  <span className="field-label">{t.dimensions}</span>
-                  <label className="field">
-                    <span>{t.width}</span>
-                    <NumberField
-                      value={selectedElement.width}
-                      min={20}
-                      max={3000}
-                      onChange={value =>
-                        updateElement(selectedElement.id, { width: value })
-                      }
-                    />
-                  </label>
-                  <label className="field">
-                    <span>{t.height}</span>
-                    <NumberField
-                      value={selectedElement.height}
-                      min={18}
-                      max={5000}
-                      onChange={value =>
-                        updateElement(selectedElement.id, { height: value })
-                      }
-                    />
-                  </label>
-                  <label className="field geometry-rotate">
-                    <span>{t.rotation}</span>
-                    <span className="input-with-icon">
-                      <RotateCw size={14} />
-                      <NumberField
-                        value={selectedElement.rotation}
-                        min={-180}
-                        max={180}
-                        onChange={value =>
-                          updateElement(selectedElement.id, { rotation: value })
-                        }
-                      />
-                      <em>°</em>
-                    </span>
-                  </label>
-                </fieldset>
               </div>
-            )}
+              <CopyPromptCard />
+            </div>
           </section>
           <section className="properties-section paper-editor-section">
             <div className="editor-panel-heading">
               <div>
                 <span className="eyebrow">{t.paper}</span>
-                <strong>
-                  {t.page} {activePageNumber}
-                </strong>
+                <strong>{t.allPages}</strong>
               </div>
             </div>
-            <PaperControls
-              paper={currentPage.paper}
-              onChange={applyPaper}
-              compact
-            />
+            <PaperControls paper={source.paper} onChange={paper => rebuild({ paper })} compact />
           </section>
           {settings.shortcuts && (
             <p className="keyboard-hint">
@@ -1375,6 +753,22 @@ export default function Editor({ documentId }: { documentId: string }) {
         onClose={() => setExportOpen(false)}
         fonts={data.fonts}
         currentPageIndex={currentPageIndex}
+      />
+      <MissingGlyphsDialog
+        open={missingForExport.length > 0}
+        fontName={sourceFont?.name ?? ""}
+        missing={missingForExport}
+        continueLabel="Trotzdem exportieren"
+        onClose={() => setMissingForExport([])}
+        onContinue={() => {
+          setMissingForExport([]);
+          setExportOpen(true);
+        }}
+        onAdd={() => {
+          const fontId = sourceFont?.id ?? source.fontId;
+          setMissingForExport([]);
+          navigate(addCharactersHref(fontId, missingForExport, `/dokumente/${document.id}`));
+        }}
       />
     </section>
   );

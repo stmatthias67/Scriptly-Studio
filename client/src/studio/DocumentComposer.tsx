@@ -1,109 +1,60 @@
-import { useState } from "react";
-import { ArrowLeft, ChevronRight, FileText, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowLeft,
+  ChevronRight,
+  FileText,
+  Sparkles,
+} from "lucide-react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { defaultHandwriting, useStudio } from "./store";
 import { planLimits } from "./plan";
 import { appCopy as c, de } from "./locales/app";
-import { basePaper, createPage, createText, uid } from "./types";
-import type { FontProject, PaperSettings, StudioPage } from "./types";
-import {
-  MAX_PAGINATED_PAGES,
-  mmToPx,
-  paginateText,
-  pagePixelDimensions,
-  textBoxOnPaper,
-  textHeightOnPage,
-} from "./render";
+import { basePaper } from "./types";
+import type { DocumentSource, FontProject } from "./types";
 import { loadFontVariants } from "./font-engine";
+import {
+  buildFailureMessage,
+  buildPages,
+  MAX_SOURCE_LENGTH,
+} from "./document-builder";
+import { invalidateTextLayouts, type MissingCharacter } from "./text-render";
+import MissingGlyphsDialog, { addCharactersHref } from "./MissingGlyphsDialog";
+import { CopyPromptCard, SfStatus } from "./SfAssist";
 import "./DocumentComposer.css";
 
-function clonePaper(paper: PaperSettings): PaperSettings {
-  return structuredClone(paper);
+const DRAFT_KEY = "scriptly-composer-draft";
+const FONT_SIZES = [16, 18, 20, 22, 24, 26, 28, 30, 32, 36, 40, 48];
+
+interface ComposerDraft {
+  title: string;
+  text: string;
+  fontId: string;
+  color: string;
+  fontSize: number;
+  align: DocumentSource["align"];
+  paperId: string;
 }
 
-function paperForLineLayout(paper: PaperSettings): PaperSettings {
-  return paper;
+function readDraft(): Partial<ComposerDraft> {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    return raw ? (JSON.parse(raw) as Partial<ComposerDraft>) : {};
+  } catch {
+    return {};
+  }
 }
 
-function generatedPages(
-  text: string,
-  paper: PaperSettings,
-  fontId: string,
-  color: string,
-  fontSize: number,
-  settings: ReturnType<typeof useStudio>["settings"]
-): StudioPage[] | null {
-  const pages: StudioPage[] = [];
-  const remaining = text.trim();
-  const linedPaper = paperForLineLayout(paper);
-  const dimensions = pagePixelDimensions(linedPaper);
-  const margin = mmToPx(Math.max(0, linedPaper.margin));
-  const sheetBox = textBoxOnPaper(linedPaper, fontId, fontSize);
-  const innerLeft = sheetBox?.x ?? Math.min(margin, dimensions.width / 3);
-  const innerRight = sheetBox
-    ? sheetBox.x + sheetBox.width
-    : Math.max(innerLeft + 4, dimensions.width - margin);
-  const firstLine = margin;
-  const top = sheetBox
-    ? sheetBox.y
-    : linedPaper.type === "lined" || linedPaper.type === "custom"
-      ? firstLine - fontSize * 0.72
-      : margin;
-  const bottom = dimensions.height - margin;
-  const height = sheetBox?.height ?? Math.max(fontSize * 1.6, bottom - top);
-  const lineHeight =
-    sheetBox?.lineHeight ??
-    (linedPaper.type === "lined" || linedPaper.type === "custom"
-      ? Math.max(0.7, linedPaper.spacing / (fontSize / (96 / 25.4)))
-      : settings.defaultLineHeight);
-  const template = createText(
-    { ...settings, defaultFontId: fontId },
-    innerLeft,
-    top
-  );
-  Object.assign(template, {
-    text: remaining,
-    fontId,
-    color,
-    fontSize,
-    x: innerLeft,
-    y: top,
-    width: innerRight - innerLeft,
-    height,
-    lineHeight,
-    letterSpacing: 0,
-    paragraphSpacing: 0,
-    locked: true,
-  });
-  // Every page offers the same writing area, so one height serves all pages.
-  // The page edge is taken into account like in the editor's overflow check.
-  const usable = textHeightOnPage(template, linedPaper);
-  const chunks = remaining ? paginateText(template, usable, usable) : [];
-  if (chunks === null) return null;
-  for (const chunk of chunks) {
-    const page = createPage(clonePaper(linedPaper));
-    page.elements.push({
-      ...structuredClone(template),
-      id: uid(),
-      text: chunk,
-    });
-    pages.push(page);
+function writeDraft(draft: ComposerDraft | null) {
+  try {
+    if (draft) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    else sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Without session storage the draft simply is not kept.
   }
-  if (!pages.length) {
-    const page = createPage(clonePaper(linedPaper));
-    const empty = createText(settings, innerLeft, top);
-    empty.text = "";
-    empty.fontId = fontId;
-    empty.color = color;
-    empty.fontSize = fontSize;
-    empty.width = innerRight - innerLeft;
-    empty.height = height;
-    empty.lineHeight = lineHeight;
-    page.elements.push(empty);
-    pages.push(page);
-  }
-  return pages;
 }
 
 function FontOption({ font }: { font: FontProject }) {
@@ -113,15 +64,26 @@ function FontOption({ font }: { font: FontProject }) {
 export default function DocumentComposer() {
   const { data, settings, createDocument, updateDocument } = useStudio();
   const [, navigate] = useLocation();
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
+  const [draft] = useState(readDraft);
+  const [title, setTitle] = useState(draft.title ?? "");
+  const [text, setText] = useState(draft.text ?? "");
   const [fontId, setFontId] = useState(() =>
-    defaultHandwriting(data.fonts, settings.defaultFontId)
+    data.fonts.some(font => font.id === draft.fontId)
+      ? (draft.fontId as string)
+      : defaultHandwriting(data.fonts, settings.defaultFontId)
   );
-  const [color, setColor] = useState(settings.defaultColor);
-  const [fontSize, setFontSize] = useState(settings.defaultFontSize);
+  const [color, setColor] = useState(draft.color ?? settings.defaultColor);
+  const [fontSize, setFontSize] = useState(
+    draft.fontSize ?? settings.defaultFontSize
+  );
+  const [align, setAlign] = useState<DocumentSource["align"]>(
+    draft.align ?? "left"
+  );
+  const [missing, setMissing] = useState<MissingCharacter[]>([]);
   const [paperId, setPaperId] = useState(() => {
-    const requested = new URLSearchParams(window.location.search).get("blatt");
+    const requested =
+      new URLSearchParams(window.location.search).get("blatt") ??
+      draft.paperId;
     return (
       data.templates.find(template => template.id === requested)?.id ??
       data.templates.find(
@@ -137,9 +99,24 @@ export default function DocumentComposer() {
     paperChoices.find(choice => choice.id === paperId)?.paper ??
     paperChoices[0]?.paper ??
     basePaper;
+  const font = data.fonts.find(item => item.id === fontId);
 
-  const generate = async () => {
-    if (!data.fonts.some(font => font.id === fontId)) {
+  // The draft survives a detour to the font studio (missing characters).
+  useEffect(() => {
+    writeDraft({ title, text, fontId, color, fontSize, align, paperId });
+  }, [title, text, fontId, color, fontSize, align, paperId]);
+
+  const source = (): DocumentSource => ({
+    text: text.slice(0, MAX_SOURCE_LENGTH),
+    fontId,
+    color,
+    fontSize,
+    align,
+    paper: structuredClone(selectedPaper),
+  });
+
+  const create = async (checkMissing: boolean) => {
+    if (!font) {
       toast.error(
         "Erstelle zuerst eine eigene Handschrift unter „Meine Schriften“.",
         {
@@ -155,38 +132,40 @@ export default function DocumentComposer() {
       toast.error("Bitte gib zuerst einen Text ein.");
       return;
     }
-    // The handwriting must be installed before measuring where its baseline sits.
+    // The handwriting must be installed before its letters can be measured.
     await loadFontVariants(data.fonts);
+    invalidateTextLayouts();
     const pageLimit = planLimits(settings.plan).pages;
-    const pages = generatedPages(
-      text,
-      selectedPaper,
-      fontId,
-      color,
-      fontSize,
-      settings
-    );
-    if (!pages) {
-      toast.error(
-        `Dieser Text bräuchte mehr als ${MAX_PAGINATED_PAGES} Seiten. Teile ihn bitte auf mehrere Dokumente auf.`
-      );
+    const documentSource = source();
+    const result = buildPages(documentSource, data.fonts, pageLimit);
+    if (!result.ok) {
+      toast.error(buildFailureMessage(result, pageLimit), {
+        ...(result.reason === "page-limit"
+          ? { action: { label: "Pläne ansehen", onClick: () => navigate("/abo") } }
+          : {}),
+      });
       return;
     }
-    if (pages.length > pageLimit) {
-      toast.error(
-        `Dein Text braucht ${pages.length} Seiten. Im kostenlosen Plan sind es höchstens ${pageLimit}. Kürze den Text oder wechsle zu Pro.`,
-        { action: { label: "Pläne ansehen", onClick: () => navigate("/abo") } }
-      );
+    if (checkMissing && result.missing.length) {
+      setMissing(result.missing);
       return;
     }
     const document = createDocument(selectedPaper);
     updateDocument({
       ...document,
       title: title.trim().slice(0, 100) || "Neues handschriftliches Dokument",
-      pages,
+      pages: result.pages,
+      source: { ...documentSource, fontStamp: font.updatedAt },
       updatedAt: Date.now(),
     });
-    toast.success("Dein Text liegt jetzt sauber auf den Linien.");
+    writeDraft(null);
+    setMissing([]);
+    const problems = result.diagnostics.length;
+    toast.success(
+      problems
+        ? `Dein Dokument ist fertig. ${problems} Hinweis${problems === 1 ? "" : "e"} zum Scriptly Format findest du im Editor.`
+        : "Dein Text liegt jetzt sauber auf den Linien."
+    );
     navigate(`/dokumente/${document.id}`);
   };
 
@@ -236,17 +215,21 @@ export default function DocumentComposer() {
           <span>Dein Text</span>
           <textarea
             value={text}
-            onChange={event => setText(event.target.value.slice(0, 100000))}
-            placeholder="Schreibe oder füge hier deinen Text ein …"
+            onChange={event =>
+              setText(event.target.value.slice(0, MAX_SOURCE_LENGTH))
+            }
+            placeholder="Schreibe oder füge hier deinen Text ein – auch Antworten einer KI im Scriptly Format …"
             autoFocus
             rows={12}
-            maxLength={100000}
+            maxLength={MAX_SOURCE_LENGTH}
           />
           <small>
             {text.length.toLocaleString("de-DE")} Zeichen · Absätze bleiben
             erhalten
           </small>
+          <SfStatus text={text} />
         </label>
+        <CopyPromptCard />
         <div className="composer-options">
           <label className="composer-field">
             <span>Handschrift</span>
@@ -279,13 +262,40 @@ export default function DocumentComposer() {
               value={fontSize}
               onChange={event => setFontSize(Number(event.target.value))}
             >
-              {[22, 24, 26, 28, 30, 32, 36].map(size => (
+              {[...new Set([...FONT_SIZES, fontSize])]
+                .sort((a, b) => a - b)
+                .map(size => (
                 <option value={size} key={size}>
                   {size} px
                 </option>
               ))}
             </select>
           </label>
+          <div className="composer-field">
+            <span>Ausrichtung</span>
+            <div className="composer-align" role="radiogroup" aria-label="Ausrichtung">
+              {(
+                [
+                  ["left", AlignLeft, "Linksbündig"],
+                  ["center", AlignCenter, "Zentriert"],
+                  ["right", AlignRight, "Rechtsbündig"],
+                ] as const
+              ).map(([value, Icon, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={align === value}
+                  aria-label={label}
+                  title={label}
+                  className={`icon-btn ${align === value ? "active" : ""}`}
+                  onClick={() => setAlign(value)}
+                >
+                  <Icon size={16} />
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="composer-field composer-paper-field">
             <span>Blatt</span>
             <select
@@ -309,18 +319,32 @@ export default function DocumentComposer() {
             <FileText size={18} />
             <span>
               <strong>Bereit zum Generieren</strong>
-              <small>Danach kannst du alles noch im Editor anpassen.</small>
+              <small>
+                Inhalt, Schrift, Farbe, Größe, Ausrichtung und Papier kannst du
+                danach im Editor jederzeit ändern.
+              </small>
             </span>
           </div>
           <button
             className="btn primary composer-generate"
-            onClick={generate}
+            onClick={() => void create(true)}
             disabled={!text.trim()}
           >
             <Sparkles size={17} /> Generieren <ChevronRight size={17} />
           </button>
         </div>
       </section>
+      <MissingGlyphsDialog
+        open={missing.length > 0}
+        fontName={font?.name ?? ""}
+        missing={missing}
+        continueLabel="Trotzdem erstellen"
+        onClose={() => setMissing([])}
+        onContinue={() => void create(false)}
+        onAdd={() =>
+          navigate(addCharactersHref(fontId, missing, "/dokumente/neu"))
+        }
+      />
     </main>
   );
 }

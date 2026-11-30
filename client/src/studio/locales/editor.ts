@@ -77,7 +77,15 @@ export const editorText = {
   deleteElement: "Element löschen",
   checked: "Erledigt",
   missingGlyphs:
-    "Für diese Zeichen fehlen gezeichnete Glyphen. Sie werden in einer Ersatzschrift dargestellt, der übrige Text bleibt deine Handschrift (auch als GoodNotes-Tinte):",
+    "Diese Zeichen fehlen in deiner Handschrift. Scriptly setzt sie vorerst aus deinen Zeichen zusammen, zeichnet sie mit dem Stift nach oder nutzt eine Ersatzschrift:",
+  addMissing: "Fehlende Zeichen ergänzen",
+  documentSettings: "Dokument",
+  wholeDocument: "Inhalt & Gestaltung",
+  notUpdated: "Dein Inhalt ist gespeichert, die Seiten zeigen noch den letzten passenden Stand.",
+  zoom: "Zoom",
+  zoomIn: "Hineinzoomen",
+  zoomOut: "Herauszoomen",
+  zoomFit: "An Breite anpassen (100 %)",
   overflow: "Dieser Text passt nicht vollständig in den Block.",
   overflowHidden:
     "Etwa {count} Zeichen sind auf der Seite nicht sichtbar. Vergrößere den Block oder setze den Text auf neuen Seiten fort.",
@@ -92,7 +100,7 @@ export const editorText = {
     "Dieser Text bräuchte zu viele Seiten. Teile ihn bitte auf mehrere Dokumente auf.",
   continuationPageLimit:
     "Für die Fortsetzung wären {needed} neue Seite(n) nötig. Im kostenlosen Plan hat ein Dokument höchstens {count} Seiten. Dein Text bleibt unverändert.",
-  paper: "Papier dieser Seite",
+  paper: "Papier",
   template: "Vorlage anwenden",
   noTemplate: "Keine Vorlage wählen",
   selectTemplate: "Vorlage auswählen",
@@ -101,7 +109,7 @@ export const editorText = {
   duplicate: "Duplizieren",
   keyboard: "Tastatur",
   keyboardHint:
-    "Im Editor: Strg/Cmd+Z, Strg/Cmd+Umschalt+Z, Strg/Cmd+D und Entf.",
+    "Im Editor: Strg/Cmd+Z, Strg/Cmd+Umschalt+Z; Zoom mit Strg/Cmd + Mausrad, Strg/Cmd +/−/0.",
   selected: "ausgewählt",
   exportTitle: "Dokument exportieren",
   fileName: "Dateiname",
@@ -139,14 +147,13 @@ export const editorText = {
   goodNotesDownloaded:
     "GoodNotes-Datei gespeichert (.goodnotes). Öffne sie auf iPad oder Mac, GoodNotes legt daraus ein Notizbuch an.",
   goodNotesInfo:
-    "Echte GoodNotes-Datei (.goodnotes): Deine Handschrift wird als GoodNotes-Tinte gespeichert und lässt sich radieren, mit dem Lasso auswählen und umfärben. Das Blatt ist das Papier der Seite. Pro Seite entsteht ein Notizbuch. Auf iPad und iPhone öffnet sich das Teilen-Menü: dort GoodNotes wählen.",
+    "Echte GoodNotes-Datei (.goodnotes): Deine Handschrift wird als GoodNotes-Tinte gespeichert und lässt sich radieren, mit dem Lasso auswählen und umfärben. Das Blatt ist das Papier der Seite. Alle Seiten landen in einem einzigen Notizbuch. Auf iPad und iPhone öffnet sich das Teilen-Menü: dort GoodNotes wählen.",
   editableFlatHint:
-    "{count} Textblock/Textblöcke enthalten kein einziges Zeichen deiner Handschrift (z. B. eingebaute Schrift). Sie stehen im Papier der Seite und sind deshalb nicht radierbar.",
+    "{count} Textblock/Textblöcke sind in einer eingebauten Schrift statt deiner Handschrift gesetzt. Sie stehen im Papier der Seite und sind deshalb nicht radierbar.",
   fallbackHint:
-    "{count} Zeichen fehlen in deiner Handschrift ({chars}). Sie stehen in einer Ersatzschrift auf dem Papier; alle anderen Zeichen sind radierbare GoodNotes-Tinte.",
+    "{count} Zeichen ({chars}) stehen in einer Ersatzschrift auf dem Papier, weil sie in deiner Handschrift fehlen. Alles andere – auch zusammengesetzte und nachgezeichnete Zeichen – ist radierbare GoodNotes-Tinte.",
   exportProHint: "300 dpi sowie PNG und JPEG gibt es mit Pro.",
   untitledFile: "scriptly-dokument",
-  zoom: "Vorschau",
   changeTitle: "Titel bearbeiten",
 };
 

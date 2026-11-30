@@ -78,16 +78,39 @@ export interface PageElement {
   widthScale?: number;
   /** Slant in degrees; positive leans to the right. */
   slant?: number;
+  /** Writing grid of generated text: distance between lines (page px). */
+  lineSpacing?: number;
+  /** Writing grid: y of the first writing line (page px). */
+  firstBaseline?: number;
+  /** Writing grid: number of writing lines available. */
+  lines?: number;
 }
 export interface StudioPage {
   id: string;
   paper: PaperSettings;
   elements: PageElement[];
 }
+/**
+ * Everything a document is generated from. Pages are rebuilt from this
+ * whenever content or settings change; the text may use the Scriptly Format.
+ */
+export interface DocumentSource {
+  text: string;
+  fontId: string;
+  color: string;
+  fontSize: number;
+  align: "left" | "center" | "right";
+  paper: PaperSettings;
+  /** updatedAt of the handwriting when the pages were last built. */
+  fontStamp?: number;
+}
+
 export interface StudioDocument {
   id: string;
   title: string;
   pages: StudioPage[];
+  /** Generation settings; absent in documents made before Scriptly Format. */
+  source?: DocumentSource;
   createdAt: number;
   updatedAt: number;
   favorite: boolean;
