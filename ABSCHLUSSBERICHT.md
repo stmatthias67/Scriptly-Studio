@@ -1,4 +1,117 @@
-# Scriptly Studio – Abschlussbericht der Qualitätsrunde
+# Scriptly Studio – Abschlussberichte
+
+## Runde 2 (30.11.2026): Mehrseitiger Text und Sonderzeichen im GoodNotes-Export
+
+Ausgangsstand `0851128`. Das Abo-Demosystem (`Subscription.tsx`, `Subscription.css`, `plan.ts`) ist unverändert. `goodnotes-format.ts` und `goodnotes-shell.ts` (Dateiformat, Notizbuchhülle) sind unverändert; `goodnotes-export.ts` wurde nur in der Zählung für die Rückmeldung angepasst.
+
+### 1. Ursache des Problems beim Textüberlauf
+
+Die Analyse im Browser mit echter Schriftmessung ergab mehrere getrennte Ursachen. Ein Fall von 2000 Wörtern in 22 px wurde dagegen bereits korrekt verteilt.
+
+- **Fortsetzung im Editor landete an fester Position.** `continueText()` setzte den Rest immer auf `y = 90` mit einer Höhe von mindestens „Seitenhöhe − 160“. Auf linierten Blättern saßen die Zeilen damit neben den Linien, und je nach Blockhöhe rutschten die letzten Zeilen unter die Seitenkante.
+- **Überlauf an der Seitenkante wurde nicht erkannt.** Die Prüfung verglich nur mit der Blockhöhe. Ragte ein Block über die Seite hinaus, wurden die unteren Zeilen unsichtbar abgeschnitten, ohne dass eine Warnung erschien.
+- **Nur eine Folgeseite pro Klick.** Passte der Rest auch dort nicht, musste man wiederholt klicken. Eine automatische Verteilung gab es im Editor nicht.
+- **Stiller Textverlust im Generator.** `generatedPages()` brach nach 100 Seiten ab. Bei eigenen Blättern mit weitem Linienabstand (wenige Zeilen pro Seite) und Pro-Tarif ging der restliche Text ohne Meldung verloren.
+- **Zeilen neben den Linien bei großer Schrift.** Der Generator setzt die Zeilenhöhe auf „Linienabstand ÷ Schriftgröße“ (bei 36 px auf liniertem Blatt 0,648). Renderer und Überlaufprüfung erzwangen aber mindestens 0,7. Bei 32 und 36 px lagen die Zeilen damit nicht mehr auf den Linien des Blatts.
+- **Doppelte Zeilenregel.** Renderer (`layoutText`) und Überlaufprüfung (`splitTextForHeight`) hatten jeweils eine eigene Kopie der Regel, wie viele Zeilen in einen Block passen.
+
+### 2. Verbesserung der mehrseitigen Textverarbeitung
+
+- **Eine gemeinsame Zeilenregel** (`render.ts`). `lineHeightPx()` und `fittingLineCount()` werden vom Renderer, von der Überlaufprüfung und von der Seitenaufteilung gemeinsam genutzt. Damit verwenden Vorschau, Überlaufberechnung, Seitenaufteilung, PNG/JPEG und GoodNotes dieselben Zeilenumbrüche und Positionen. Der Mindest-Zeilenfaktor ist jetzt 0,5 (die Grenze, die Sicherungen akzeptieren), sodass auch 36 px auf den Linien sitzt.
+- **`paginateText()`** teilt einen Text in aufeinanderfolgende Seiten mit der Wortumbruchlogik des Renderers.
+  - Jede Seite ist ein Ausschnitt des Originaltexts, daher geht nichts verloren und nichts wird verdoppelt.
+  - Leerzeilen am Seitenanfang entfallen; leere Seiten entstehen nicht.
+  - Jede Seite nimmt mindestens eine Zeile auf, also gibt es keine Endlosschleife, auch nicht bei überlangen Wörtern oder winzigen Kästen.
+  - Statt still zu kürzen, wird ab 2000 Seiten abgelehnt.
+- **`textHeightOnPage()`**: Eine Zeile zählt nur als sichtbar, solange ihre Grundlinie auf der Seite liegt. Damit greift die Überlaufprüfung auch an der Seitenkante.
+- **Generator** (`DocumentComposer.tsx`): nutzt `paginateText()`, das 100-Seiten-Limit ist entfernt. Seitenränder, Papierformat, Schreibraster des Blatts, Schriftgröße, Zeilenhöhe und eigene Handschrift fließen in die Messung ein. Die Handschrift wird vorher geladen.
+- **Editor** (`Editor.tsx`):
+  - Der Überlaufhinweis bietet „Auf neuer Seite fortsetzen“ (eine Folgeseite mit dem gesamten Rest) und neu „Automatisch auf N Folgeseiten verteilen“.
+  - Folgeseiten übernehmen Papier, Schrift, Größe, Farbe, Abstände, x-Position und Breite. Auf Blättern mit Schreibraster beginnt der Text auf der ersten Schreiblinie.
+  - Vor dem Ändern wird geprüft, dass der gesamte Text erhalten bleibt. Ein Rückgängig-Schritt stellt den Ausgangszustand wieder her.
+  - Würde das Seitenlimit des Tarifs überschritten, bleibt alles unverändert.
+  - Bestehende Blöcke werden nie ungefragt verschoben oder verteilt.
+
+### 3. Ursache des Problems mit fehlenden Sonderzeichen
+
+`canExportAsInk()` verlangte, dass **jedes** sichtbare Zeichen eines Textblocks in der Handschrift gezeichnet ist. Fehlte ein einziges Zeichen, schloss der Export den ganzen Block von der Tinte aus, und `renderPage()` zeichnete ihn vollständig in das Seitenpapier. Die Tintenberechnung selbst (`inkStrokesForElement`) konnte schon vorher zeichenweise arbeiten, sie wurde nur nie aufgerufen. Zusätzlich fielen Zeichen, die Caveat nicht enthält (✓, Pfeile), auf die unbestimmte CSS-Familie `cursive` zurück.
+
+### 4. Gemischte Zeichenverarbeitung
+
+- `canExportAsInk()` gilt jetzt, sobald **mindestens ein** Zeichen gezeichnet ist. `fallbackCharacters()` und `hasInkGlyph()` bestimmen die fehlenden Zeichen.
+- `renderPage()` erhält die Tinten-Blöcke. Für diese zeichnet es auf das Papier nur die Zeichen ohne Tinte, mit demselben Layoutdurchlauf (`layoutText`) wie die Vorschau. Position, Abstand, Ausrichtung, Neigung, Breite und Rotation stimmen also überein.
+- Die gezeichneten Zeichen werden wie bisher als GoodNotes-Tinte geschrieben. Für vollständig gezeichnete Blöcke zeichnet das Papier wie vorher nichts.
+- **Ersatzschrift-Kette** (`FALLBACK_FONT_STACK`): zuerst Caveat, die sich in Handschrift einfügt und alle Testzeichen außer ✓ und Pfeilen enthält, dann „Segoe UI Symbol“, „Apple Symbols“, „Noto Sans Symbols 2“, „Noto Sans Symbols“, „DejaVu Sans“, `cursive`. Sie gilt identisch für Vorschau, PNG/JPEG und GoodNotes.
+- Nach dem Export nennt ein Hinweis die ersetzten Zeichen. Das Ergebnis bleibt immer eine `.goodnotes`-Datei; es wird nie auf PDF, PNG oder JPEG gewechselt.
+
+### 5. Geänderte Dateien
+
+- `client/src/studio/render.ts`: gemeinsame Zeilenregel, `paginateText`, `textHeightOnPage`, Ersatzschrift-Kette, zeichenweise Papierzeichnung, `canExportAsInk`/`fallbackCharacters`/`hasInkGlyph`, `splitTextForHeight` mit wählbarer Höhe
+- `client/src/studio/DocumentComposer.tsx`: Verteilung über `paginateText`, kein 100-Seiten-Abbruch
+- `client/src/studio/Editor.tsx`: Überlauf mit Seitenkante, Fortsetzungsgeometrie, automatische Verteilung, Limitprüfung
+- `client/src/studio/goodnotes-export.ts`: Zählung ersetzter Zeichen (Aufbau des Notizbuchs unverändert)
+- `client/src/studio/ExportDialog.tsx`: Hinweis zu ersetzten Zeichen
+- `client/src/studio/locales/editor.ts`: neue und angepasste Texte
+- Neu: `client/src/studio/pagination.test.ts`, `tests/text-and-ink-workflow.mjs`, `tests/lib/fixtures.mjs`
+- `README.md`, `TODO.md`, `ABSCHLUSSBERICHT.md`
+
+### 6. Neue Tests
+
+**`pagination.test.ts`** (21 Tests, Node mit Schätz-Layout):
+
+- Szenarien 1–10 und 12, je mit Prüfung von Vollständigkeit, Reihenfolge, Dopplungen, leeren Seiten und abgeschnittenen Zeilen
+- Kasten kleiner als eine Zeile
+- Ablehnung bei zu vielen Seiten
+- Tinten-Eignung bei fehlenden Zeichen, auch wenn fast jedes zweite Zeichen fehlt
+
+**`tests/text-and-ink-workflow.mjs`** (Browser, echte Schriftmessung mit eigener Handschrift):
+
+- Alle zwölf Szenarien in 15 Läufen: lineare Seite, Grenzfälle, Schriftgrößen 22/30/36, A5 punktiert, Letter quer kariert, eigenes Blatt mit weiten Linien. Jede erzeugte Seite wird mit dem echten Renderer gezeichnet und muss exakt ihre Zeichen zeigen.
+- Generator mit 2000 Wörtern; 36 px auf den Linien
+- Editor:
+  - Überlauf nach Schriftvergrößerung
+  - nichts wird ungefragt verschoben
+  - automatische Verteilung, Rückgängig, Einzel-Fortsetzung
+  - Überlauf an der Seitenkante
+  - Free-Limit lässt den Text unverändert
+- GoodNotes mit dem vorgegebenen Sonderzeichentext und mit einem Text, in dem fast jedes zweite Zeichen fehlt:
+  - Tinte je Zeichen, Strichzahl in der Datei gleich der berechneten
+  - fehlende Zeichen an identischer Position wie in der Vorschau
+  - Pixelvergleich gegen ein garantiert fehlendes Zeichen (U+E000), damit kein leeres Kästchen durchgeht
+  - echte ZIP-Struktur mit `notes/` und Papier-Anlage, keine PDF
+
+### 7. Ergebnisse
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| `pnpm check` | Bestanden |
+| `pnpm test` | Bestanden, 65/65 in 9 Dateien (vorher 44) |
+| `pnpm build:static` | Bestanden (Startbundle 518 kB, Vite-Warnschwelle 500 kB) |
+| `tests/core-workflow.mjs` | Bestanden, 16 Prüfschritte, inkl. PNG/JPEG, GoodNotes, Test-Kauf |
+| `tests/edge-workflow.mjs` | Bestanden, 9 Prüfschritte |
+| `tests/text-and-ink-workflow.mjs` | Bestanden, 9 Prüfschritte |
+| `tests/production-check.mjs` | Bestanden |
+| GoodNotes-Regression vollständig gezeichneter Text (alter vs. neuer Produktionsbuild) | Bestanden: Strich-Punktdaten bytegleich (SHA-256 `8053d07b…`, identisch auch mit dem Ursprungsstand `bbe5cbe`) |
+| Sonderzeichentext | Bestanden: 149 Zeichen als Tinte (298 Striche in der Datei), 27 ersetzte Zeichen, keine Kästchen |
+| Text mit fast jedem zweiten Zeichen fehlend | Bestanden: 25 Zeichen Tinte, 22 ersetzt |
+| Import in GoodNotes (iPad/Mac) | **Nicht ausgeführt** – in dieser Umgebung nicht verfügbar |
+
+Hinweis zur Testumgebung: Ohne UTF-8-Locale meldet Chromium Download-Namen mit Umlauten als „download“. Das ist ein Effekt der Umgebung, kein App-Fehler. Die Browser-Tests laufen deshalb mit `LANG=C.UTF-8`.
+
+### 8. Verbleibende Einschränkungen
+
+- **Ersatzzeichen im GoodNotes-Export** stehen auf dem Seitenpapier. Sie sind sichtbar und richtig platziert, in GoodNotes aber nicht radierbar oder umfärbbar.
+- **Kein Live-Textfluss:** Text wird verteilt, wenn man den Generator nutzt oder im Editor darauf klickt. Ein fortlaufender Textfluss zwischen verketteten Blöcken beim Tippen existiert nicht.
+- **Leerzeilen an Seitengrenzen** entfallen am Anfang einer neuen Seite. Wörter, die breiter als die Zeile sind, werden innerhalb des Wortes umbrochen.
+- **Ersatzschrift außerhalb von Caveat** kommt vom System. Geprüft wurde nur Chromium unter Linux; auf iPad/Mac/Windows greifen die genannten Systemschriften.
+- **Geändertes Layout bestehender Dokumente:**
+  - Elemente mit Zeilenfaktor unter 0,7 (Generator bei 32/36 px) werden jetzt mit ihrem gespeicherten Faktor gesetzt, also enger und auf den Linien.
+  - Zeichen wie ✓ und Pfeile werden mit der neuen Symbol-Ersatzkette gemessen und können dadurch minimal anders laufen.
+- **Kein Import-Test:** Der tatsächliche Import in GoodNotes wurde nicht ausgeführt.
+
+---
+
+## Runde 1 (29.11.2026): Qualitätsrunde
 
 Stand: 29.11.2026, Branch `claude/magical-thompson-dp1dkf`, Ausgangsstand `bbe5cbe`.
 
@@ -6,7 +119,7 @@ Ziel dieser Runde war Zuverlässigkeit, nicht neue Funktionen. Das bestehende De
 
 Vorgehen: Projektstruktur, Dokumentation und alle Studio-Module gelesen; Ausgangsmessung mit `pnpm check`, `pnpm test` (34/34) und `pnpm build:static` (grün); die drei Playwright-Abläufe gegen den Ausgangsstand ausgeführt. Dabei zeigte sich, dass sie bereits vorher scheiterten, weil sie die entfernte Werkzeugleiste und den entfernten PDF-Export bedienten.
 
-## A. Behobene Probleme
+### A. Behobene Probleme
 
 | # | Problem (vorher) | Auswirkung | Behebung | Dateien |
 | --- | --- | --- | --- | --- |
@@ -33,7 +146,7 @@ Vorgehen: Projektstruktur, Dokumentation und alle Studio-Module gelesen; Ausgang
 | 21 | Die drei Browser-Abläufe bedienten entfernte Oberflächen (Werkzeugleiste, PDF) und scheiterten bereits im Ausgangsstand. | Keine verwertbare Browserprüfung. | Abläufe neu auf die aktuelle Oberfläche geschrieben (siehe D). | `tests/*.mjs` |
 | 22 | README, TODO und Abschlussbericht beschrieben einen PDF-Export, eine Werkzeugleiste, zwei Free-Handschriften, 5-MB-Bildgrenze, Schriftmetriken in der Schrift, 25 Tests und „keine Variantenmischung im Dokument“. | Dokumentation widersprach dem Code. | Alle drei Dateien auf den tatsächlichen Stand gebracht. | `README.md`, `TODO.md`, `ABSCHLUSSBERICHT.md` |
 
-## B. Verbesserungen
+### B. Verbesserungen
 
 - **Sicherungserinnerung:** Die Einstellungen zeigen, wann auf diesem Gerät zuletzt gesichert wurde. Die Übersicht zeigt einen dezenten Hinweis mit „Jetzt sichern“, sobald eigene Arbeit existiert und keine oder nur eine über 14 Tage alte Sicherung vorliegt. Der Hinweistext zur Sicherung nennt jetzt, dass Einstellungen nicht enthalten sind, und schlägt Aufbewahrungsorte vor.
 - **Zweiter Tab:** Speichert Scriptly in einem anderen Tab, warnt der aktuelle Tab mit „Neu laden“ (BroadcastChannel, ohne Server).
@@ -41,13 +154,13 @@ Vorgehen: Projektstruktur, Dokumentation und alle Studio-Module gelesen; Ausgang
 - **Strengere Tests:** 10 neue Modultests (44 statt 34): Wiederherstellbarkeit großer Sicherungen, Fundstellen, Reparatur gespeicherter Daten, Fehlerklassen, Erinnerungslogik, zeichengenaue Textfortsetzung, vollständiger Zeichensatz der OTF (Unicode, Laufweite, Begrenzungsrahmen innerhalb der Metriken), Variantenfallback, ungültige Glyphenschlüssel.
 - **Testumgebung:** `PLAYWRIGHT_CHROMIUM_PATH` erlaubt einen vorinstallierten Browser, `SCRIPTLY_URL` einen anderen Server.
 
-## C. Unveränderte Bereiche
+### C. Unveränderte Bereiche
 
 - **GoodNotes-Export:** `goodnotes-format.ts`, `goodnotes-shell.ts` und `goodnotes-export.ts` sind unverändert (per `git diff` gegen `bbe5cbe` bestätigt), ebenso die Funktion `exportGoodnotes` in `ExportDialog.tsx`, das Dateiformat und der Exportmechanismus. `renderPage`, die Textanordnung (`layoutText`) und die Tintenberechnung (`inkStrokesForElement`) in `render.ts` wurden nicht verändert. Zusätzlich wurde derselbe Export mit dem Ausgangsstand und dem neuen Stand als Produktionsbuild erzeugt: Die Punktdaten aller Striche sind bytegleich (gleicher SHA-256); lediglich die bei jedem Export neu vergebenen IDs unterscheiden sich, wie schon zwischen zwei Läufen desselben Stands.
 - **Abo- und Test-Kaufsystem:** `Subscription.tsx`, `Subscription.css` und `plan.ts` sind unverändert: Free/Pro/Lifetime, monatlich/jährlich/einmalig, Google Play (Test), Kreditkarte (Test), PayPal (Test), simulierter Kauf, Test-Belegnummer, Erfolgsseite, Testpreise und Kennzeichnung als Testmodus. Kein Zahlungsanbieter wurde angebunden. Berührt wurden nur zwei Stellen außerhalb davon: Das Zurücksetzen der Einstellungen löscht den Tarif nicht mehr (A7), und die Textfortsetzung beachtet das bestehende Seitenlimit (A12).
 - Design und Benutzerführung sind unverändert; neu sind nur Hinweise (Überlaufmarkierung, Sicherungserinnerung, letzte Sicherung, Fehlermeldungen).
 
-## D. Tests
+### D. Tests
 
 Alle Ergebnisse beziehen sich auf den finalen Code dieses Branches.
 
@@ -85,7 +198,7 @@ Abgedeckte Punkte der Prüfliste:
 
 **Nicht geprüft:** Express-/tRPC-Server (`pnpm dev`, `pnpm build`, `pnpm start`), weil die App ihn nicht nutzt; die zugehörigen Servertests in `pnpm test` laufen und bestehen.
 
-## E. Noch offene Probleme und sinnvolle Erweiterungen
+### E. Noch offene Probleme und sinnvolle Erweiterungen
 
 - **Demo-Tarif:** Liegt nur in localStorage und ist keine Zahlungsbestätigung. Für ein echtes Bezahlsystem durch serverseitig geprüfte Kaufbelege ersetzen.
 - **GoodNotes (nur Hinweis, nicht verändert):** `goodnotes-export.ts` gibt Zwischen-Canvas nicht explizit frei, und ein Fehler bei `blob.arrayBuffer()` in `canvasToJpeg` würde das Promise weder erfüllen noch ablehnen. Bei vielen Seiten in 300 dpi auf Geräten mit wenig Canvas-Speicher prüfen. Das Format ist inoffiziell und kann sich mit GoodNotes-Versionen ändern.
@@ -97,7 +210,7 @@ Abgedeckte Punkte der Prüfliste:
 - **Sicherung:** Einstellungen sind nicht enthalten.
 - **`TESTBERICHT_README.md`:** Historischer Bericht einer früheren Prüfung, in dieser Runde nicht überarbeitet; maßgeblich sind die drei hier aktualisierten Dateien.
 
-## F. Geänderte und neue Dateien
+### F. Geänderte und neue Dateien
 
 Neu:
 

@@ -1,4 +1,9 @@
-import { canExportAsInk, inkStrokesForElement, renderPage } from "./render";
+import {
+  canExportAsInk,
+  fallbackCharacters,
+  inkStrokesForElement,
+  renderPage,
+} from "./render";
 import {
   buildGoodnotesNotebook,
   GN_PAGE_PT,
@@ -24,8 +29,16 @@ export interface GoodNotesExport {
   files: GoodNotesFile[];
   /** Text blocks written as GoodNotes ink. */
   inkBlocks: number;
-  /** Text blocks that stay part of the paper (built-in fonts or undrawn characters). */
+  /** Text blocks without any drawn character; they stay part of the paper. */
   flatBlocks: number;
+  /**
+   * Characters inside ink blocks that the handwriting has no glyph for. They are
+   * painted on the paper in the fallback font at their exact position, while
+   * the rest of the block stays ink.
+   */
+  fallbackCharacters: number;
+  /** The distinct characters behind fallbackCharacters, for the hint. */
+  fallbackSet: string[];
 }
 
 function canvasToJpeg(
@@ -74,6 +87,8 @@ export async function buildGoodnotesFiles(
   const files: GoodNotesFile[] = [];
   let inkBlocks = 0;
   let flatBlocks = 0;
+  let fallbackCount = 0;
+  const fallbackSet = new Set<string>();
   for (let position = 0; position < indexes.length; position += 1) {
     const index = indexes[position];
     const page = document.pages[index];
@@ -86,6 +101,14 @@ export async function buildGoodnotesFiles(
       )
     );
     inkBlocks += inkElements.length;
+    for (const element of inkElements) {
+      const missing = fallbackCharacters(
+        element,
+        fonts.find(font => font.id === element.fontId)
+      );
+      fallbackCount += missing.length;
+      missing.forEach(character => fallbackSet.add(character));
+    }
     flatBlocks +=
       page.elements.filter(
         element => element.type === "text" && element.text.trim()
@@ -103,6 +126,7 @@ export async function buildGoodnotesFiles(
     const offsetY = (GN_PAGE_PT.height - heightPt * fit) / 2;
 
     // Rendering first also installs the handwriting fonts the ink layout measures with.
+    // Ink blocks only contribute their characters without ink to the paper.
     const background = await renderPage(
       page,
       fonts,
@@ -153,5 +177,11 @@ export async function buildGoodnotesFiles(
     const suffix = indexes.length > 1 ? ` (Seite ${index + 1})` : "";
     files.push({ name: `${baseName}${suffix}.goodnotes`, bytes });
   }
-  return { files, inkBlocks, flatBlocks };
+  return {
+    files,
+    inkBlocks,
+    flatBlocks,
+    fallbackCharacters: fallbackCount,
+    fallbackSet: [...fallbackSet],
+  };
 }
