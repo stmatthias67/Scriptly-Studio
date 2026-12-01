@@ -1,5 +1,25 @@
 # Scriptly Studio – Abschlussberichte
 
+## Runde 4 (01.12.2026): Scriptly Format zuverlässig aus echten KI-Antworten, mit echter Handschrift
+
+### Ursache
+Die Verarbeitungskette funktionierte nur mit exakt idealer Syntax. Echte KI-Antworten weichen typischerweise ab, und genau dort scheiterte die Erkennung:
+1. Der Prompt verbot Codeblöcke. Chat-Apps zeigen die Antwort dann als gerendertes Markdown; beim Kopieren gehen Backslashes, Zeilenstruktur sowie `*`/`_` verloren oder es entstehen Leerzeilen nach jeder Zeile.
+2. Der Tokenizer erkannte nur exakt `[[SF:`/`[[/SF:`: Kleinschreibung, Leerzeichen, `[[SF:/BOLD]]`, Markdown-maskierte Klammern und Backticks führten dazu, dass die Syntax sichtbar im Dokument stand.
+3. Typografische Anführungszeichen (`”1”`, `‘2’`) in Werten wurden nicht verstanden; Punkte gingen verloren.
+4. LaTeX-Mathematik (`$\frac{3}{4}$`) und `x^2` in Formeln blieben normaler Text.
+5. Bereiche/Punkte wie `[-5; 5]`, `-4 bis 6`, `0,5`, `(2|-1)` wurden nicht gelesen; Text in einem Koordinatensystem ging verloren, ein nicht geschlossenes Koordinatensystem verlor seine Punkte.
+Die Live-Version (Vercel-Deployment von `d0e7838`) enthielt den SF-Code; das Problem lag nicht im Deployment.
+
+### Änderungen
+`sf/normalize.ts` (neu, Reparatur von KI-Ausgaben), `sf/latex.ts` (neu, LaTeX/`^`/`_` → Mathe-Knoten), `sf/parser.ts` (Integration, Aliase, Bereiche, Punkte, Gerade `LINE`, rohe LIT-Texte, Koordinatensystem-Text), `sf/prompt.ts` (SF 1.1: Codeblock, Gültigkeit für die ganze Unterhaltung, Verbotsliste, Prüfliste), `sf/ast.ts`/`sf/serialize.ts` (Version 1.1, `extend`, Hinweisstufe „info“), `sf/layout.ts` (Gerade bis zum Rand, lesbarere Achsenbeschriftung, eigenes Σ/Π/∫ der Handschrift, größere Hoch-/Tiefstellung), `glyph-resolver.ts`/`text-render.ts` (↑ ↓ ` als Stiftzeichen; ©, ®, ™, $ und ‰ aus eigenen Buchstaben), `SfAssist.tsx` (automatische Korrekturen werden angezeigt), Tests `sf/robustness.test.ts`, `tests/real-font-workflow.mjs`, `docs/scriptly-format.md`.
+
+### Handschrift
+Die bereitgestellte Datei ist eine Scriptly-Sicherung (JSON, Version 1) mit der Handschrift „Meine Handschrift“ (123 gezeichnete Zeichen, je eine Variante, Stiftbreite 10,8 Einheiten ≈ 0,2 mm). Daraus erzeugt Scriptly eine OpenType-CFF-Datei (`OTTO`, 124 cmap-Einträge inkl. Leerzeichen), geprüft mit fontTools. Fehlend aus dem Sonderzeichen-Test: `” ‚ ‘ ’ ' ‰ _ ^ ~ ` $ © ® ™ ✓ → ← ↑ ↓ *`. Die Originaldatei wurde nicht verändert und nicht ins Repository übernommen.
+
+### Tests
+`pnpm check`, `pnpm test` (92 Tests), `pnpm build:static`, Browser: `document-workflow`, `core-workflow`, `edge-workflow`, `production-check`, `real-font-workflow` (mit `SCRIPTLY_FONT_BACKUP`). Nicht möglich: Antworten echter KI-Systeme abrufen (AI Gateway lehnte die Verbindung ab), Import in GoodNotes.
+
 ## Runde 3 (30.11.2026): Scriptly Format, GoodNotes in einer Datei, fester Text, Zoom
 
 Ausgangsstand `e72d004`. Abo-Demo, Papier-Studio, Sicherungen und Speicherung sind unverändert (nur das Sicherungsschema kennt die neuen Felder).

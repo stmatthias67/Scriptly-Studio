@@ -1,11 +1,16 @@
-# Scriptly Format (SF) 1.0
+# Scriptly Format (SF) 1.1
 
 Das Scriptly Format ist die Textsprache, in der KI-Systeme (oder Menschen) Inhalte für Scriptly schreiben. Scriptly erkennt es automatisch im Inhaltsfeld und setzt es in Handschrift auf die Linien des Blatts. Der vollständige Prompt für KI-Systeme liegt in `client/src/studio/sf/prompt.ts` und wird über „KI-Prompt kopieren“ in die Zwischenablage gelegt.
+
+## Version 1.1
+
+SF 1.1 ist voll kompatibel zu 1.0: Jedes 1.0-Dokument wird unverändert gelesen. Neu sind der KI-Prompt mit Codeblock-Ausgabe, die Gerade `LINE`, die automatische Reparatur typischer KI-Abweichungen und die Umwandlung von LaTeX-Mathematik (siehe unten). Seiten speichern ihren Teil als `[[SF:DOC version=1.1]]`.
 
 ## Grundregeln
 
 - Markierungen beginnen **nur** mit `[[SF:` (öffnend) bzw. `[[/SF:` (schließend). Sternchen, Unterstriche, `#`, `|` oder einzelne eckige Klammern sind immer normaler Text.
 - Öffnend: `[[SF:NAME attribut="wert"]]`, schließend: `[[/SF:NAME]]`, ohne Inhalt: `[[SF:NAME attribut="wert"/]]`.
+- Die KI gibt das Dokument in einem Codeblock aus (```` ```scriptly ````), damit der Kopieren-Knopf der Chat-App den Text unverändert liefert. Zaun und Sätze außerhalb des Codeblocks entfernt Scriptly.
 - Kurzform mit Wert: `[[SF:FRAC:3/4]]`, `[[SF:ROOT:25]]`, `[[SF:POWER:2|3]]`, `[[SF:COORD:-5,5]]`.
 - Werte mit Leerzeichen stehen in Anführungszeichen; `\"` und `\\` sind darin möglich.
 - `\[[` schreibt ein wörtliches `[[`. `[[SF:LIT]] … [[/SF:LIT]]` übernimmt alles dazwischen als Text.
@@ -21,10 +26,25 @@ Das Scriptly Format ist die Textsprache, in der KI-Systeme (oder Menschen) Inhal
 | Blöcke | `H1`, `H2`, `H3` (`align=`), `P align=`, `LEFT`/`CENTER`/`RIGHT`/`ALIGN value=`, `BOX`, `RULE`, `SPACE lines=n`, `PAGEBREAK` |
 | Listen/Aufgaben | `LIST`, `NUMLIST start=`, `ITEM`, `TASK label= number=`, `CHECKBOX checked=`, `GAP width=` |
 | Mathematik | `FRAC num= den=` bzw. `FRAC` mit `NUM`/`DEN`, `SQRT`, `ROOT n=`, `SUP`, `SUB`, `POW base= exp=`, `SUM`/`PROD`/`INT` mit `from=`/`to=` oder `FROM`/`TO`, `OVERLINE`, `VEC`, `SYM name=`, `EQ` (abgesetzte, auch mehrzeilige Formel), `MATH` (nur Gruppierung) |
-| Zeichnungen | `NUMBERLINE from= to= step= points="-2:A,3:B"`, `COORD x="-5..5" y="-3..3" grid= step= height=` mit `PLOT f="x^2-2" label= color= from= to=`, `POINT x= y= label=`, `SEGMENT from="x,y" to="x,y" arrow= label=` |
+| Zeichnungen | `NUMBERLINE from= to= step= points="-2:A,3:B"`, `COORD x="-5..5" y="-3..3" grid= step= height=` mit `PLOT f="x^2-2" label= color= from= to=`, `POINT x= y= label=` (oder `at="2\|-1"`), `LINE from="0\|-1" to="1\|1" label=` (Gerade durch zwei Punkte, bis zum Rand), `SEGMENT from="0\|0" to="3\|2" arrow= label=` (Strecke) |
 | Tabellen | `TABLE header=yes`, `ROW`, `CELL` (Zeilen mit `\|` ohne ROW/CELL werden ebenfalls in Zellen geteilt) |
 
 Funktionsterme für `PLOT` werden von einem eigenen, sicheren Parser gelesen (kein `eval`): Zahlen (Punkt oder Komma), `x`, `pi`, `e`, `+ - * / ^`, Klammern, implizite Multiplikation (`2x`, `3(x+1)`), `sin cos tan sqrt abs ln log exp`.
+
+## Automatische Reparatur von KI-Ausgaben
+
+Vor dem Parsen (`sf/normalize.ts`) werden nur eindeutig erkennbare Abweichungen repariert und im Inhaltsfeld als „Automatisch korrigiert“ gemeldet:
+
+- Codeblöcke: Nur der Inhalt der Codeblöcke mit SF-Markierungen zählt; auch abgeschnittene oder mehrere Blöcke.
+- Kopie aus der gerenderten Chat-Ansicht: Wenn wirklich jede Zeile durch eine Leerzeile getrennt ist, wird die Verdopplung aufgehoben.
+- Schreibweisen: `[[sf:bold]]`, `[[ SF:BOLD ]]`, `[[SF: FRAC …]]`, `[[SF:/BOLD]]`, `[[ /SF:BOLD ]]`.
+- Typografische Anführungszeichen in Markierungen (`„3“`, `”1”`, `‘2’`, `»rot«`).
+- Markdown-maskierte Klammern `\[\[SF:BOLD\]\]`, Backticks um Markierungen und Markdown-Escapes `\_ \* \# \| \~ \``.
+- Bereiche und Punkte wie Menschen sie schreiben: `x="[-5; 5]"`, `y="-4 bis 6"`, `x="0,5"`, `at="(2|-1)"`.
+- Text innerhalb eines Koordinatensystems wird darunter gesetzt; Punkte eines nicht geschlossenen Koordinatensystems bleiben erhalten.
+- Ersatznamen wie `H4`–`H6`, `UL`/`OL`/`LI`, `EXPONENT`, `GERADE`.
+
+Mathematik (`sf/latex.ts`): In `[[SF:EQ]]` und `[[SF:MATH]]` sind `^` und `_` Hoch- und Tiefstellung (`x^2`, `a_{n+1}`), `*` wird zum Malpunkt. Im Fließtext werden nur abgegrenzte LaTeX-Stellen (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`) umgewandelt, und nur wenn sie wirklich Mathematik enthalten (ein Befehl, `^`, `_` oder Klammern). Unterstützt: `\frac`, `\sqrt`, `\sqrt[n]`, `^`, `_`, `\sum`/`\prod`/`\int` mit Grenzen, `\overline`, `\vec`, `\text`, griechische Buchstaben, Relationen und Operatoren. „5 $“ oder „a_b“ bleiben Text. `[[SF:LIT]]` bleibt immer unverändert.
 
 ## Fehlerbehandlung
 

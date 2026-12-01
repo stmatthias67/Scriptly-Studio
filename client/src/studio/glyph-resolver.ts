@@ -74,6 +74,8 @@ export const PEN_SYMBOLS: Record<string, SymbolDef> = {
       }),
     ],
   },
+  "↑": { advance: 0.42, strokes: [[[0.21, -0.04], [0.21, 0.66]], [[0.08, 0.52], [0.21, 0.66], [0.34, 0.52]]] },
+  "↓": { advance: 0.42, strokes: [[[0.21, 0.66], [0.21, -0.04]], [[0.08, 0.1], [0.21, -0.04], [0.34, 0.1]]] },
   "→": { advance: 0.72, strokes: [[[0.06, AXIS], [0.64, AXIS]], [[0.5, 0.37], [0.64, AXIS], [0.5, 0.13]]] },
   "←": { advance: 0.72, strokes: [[[0.08, AXIS], [0.66, AXIS]], [[0.22, 0.37], [0.08, AXIS], [0.22, 0.13]]] },
   "↔": { advance: 0.78, strokes: [[[0.06, AXIS], [0.72, AXIS]], [[0.2, 0.37], [0.06, AXIS], [0.2, 0.13]], [[0.58, 0.37], [0.72, AXIS], [0.58, 0.13]]] },
@@ -109,6 +111,7 @@ export const PEN_SYMBOLS: Record<string, SymbolDef> = {
   ";": { advance: 0.24, strokes: [[[0.12, 0.04], [0.07, -0.12]], dot(0.12, 0.34)] },
   "!": { advance: 0.24, strokes: [[[0.12, 0.66], [0.11, 0.18]], dot(0.11, 0.02)] },
   "?": { advance: 0.42, strokes: [[[0.06, 0.52], [0.12, 0.62], [0.24, 0.66], [0.34, 0.6], [0.36, 0.48], [0.22, 0.34], [0.2, 0.18]], dot(0.2, 0.02)] },
+  "`": { advance: 0.22, strokes: [[[0.07, 0.68], [0.15, 0.56]]] },
   "'": { advance: 0.18, strokes: [[[0.1, 0.68], [0.08, 0.5]]] },
   "′": { advance: 0.18, strokes: [[[0.12, 0.68], [0.07, 0.5]]] },
   "″": { advance: 0.28, strokes: [[[0.12, 0.68], [0.07, 0.5]], [[0.22, 0.68], [0.17, 0.5]]] },
@@ -135,7 +138,15 @@ export const PEN_SYMBOLS: Record<string, SymbolDef> = {
 /** One piece of a resolved character. */
 export type GlyphPart =
   | { kind: "char"; ch: string; dx: number; dy: number; scale: number }
-  | { kind: "strokes"; strokes: EmStroke[]; dx: number; dy: number; scale: number };
+  | {
+      kind: "strokes";
+      strokes: EmStroke[];
+      dx: number;
+      dy: number;
+      scale: number;
+      /** Centre the strokes (x = 0) on the character placed just before. */
+      overPrevious?: boolean;
+    };
 
 export interface GlyphRecipe {
   method: "hand" | "compose" | "symbol" | "fallback";
@@ -145,6 +156,8 @@ export interface GlyphRecipe {
   extraAdvance: number;
   /** Draw the accent of this character over the (single) base part. */
   accent?: string;
+  /** Smallest advance in em (for parts that are drawn around a small letter). */
+  minAdvance?: number;
 }
 
 const COMBINING: Record<string, (width: number, upper: boolean) => EmStroke[]> = {
@@ -240,6 +253,45 @@ export function resolveGlyph(ch: string, has: (character: string) => boolean): G
       accent: ch,
     };
   }
+  // Marks built around letters of the handwriting.
+  const ringed = ch === "©" ? "C" : ch === "®" ? "R" : "";
+  if (ringed && has(ringed))
+    return {
+      method: "compose",
+      parts: [
+        { kind: "strokes", strokes: [circle(0.36, 0.3, 0.33, 20)], dx: 0, dy: 0, scale: 1 },
+        { kind: "char", ch: ringed, dx: 0.2, dy: 0.12, scale: 0.5 },
+      ],
+      extraAdvance: 0,
+      minAdvance: 0.76,
+    };
+  if (ch === "™" && has("T") && has("M"))
+    return {
+      method: "compose",
+      parts: [
+        { kind: "char", ch: "T", dx: 0.02, dy: 0.36, scale: 0.42 },
+        { kind: "char", ch: "M", dx: 0.01, dy: 0.36, scale: 0.42 },
+      ],
+      extraAdvance: 0.04,
+    };
+  if (ch === "$" && has("S"))
+    return {
+      method: "compose",
+      parts: [
+        { kind: "char", ch: "S", dx: 0, dy: 0, scale: 1 },
+        { kind: "strokes", strokes: [[[0, -0.12], [0, 0.76]]], dx: 0, dy: 0, scale: 1, overPrevious: true },
+      ],
+      extraAdvance: 0,
+    };
+  if (ch === "‰" && has("%") && has("o"))
+    return {
+      method: "compose",
+      parts: [
+        { kind: "char", ch: "%", dx: 0, dy: 0, scale: 1 },
+        { kind: "char", ch: "o", dx: -0.06, dy: 0, scale: 0.55 },
+      ],
+      extraAdvance: 0,
+    };
   const sequence = SEQUENCES[ch];
   const symbol = PEN_SYMBOLS[ch];
   if (symbol) return { method: "symbol", parts: [{ kind: "strokes", strokes: symbol.strokes, dx: 0, dy: 0, scale: 1 }], extraAdvance: symbol.advance };

@@ -4,7 +4,7 @@
  * writes them back as SF text (used for the per-page chunks of a document).
  */
 
-export const SF_VERSION = "1.0";
+export const SF_VERSION = "1.1";
 
 export type Align = "left" | "center" | "right";
 
@@ -53,6 +53,8 @@ export type CoordItem =
       b: [number, number];
       label?: string;
       arrow?: boolean;
+      /** A straight line through a and b, drawn across the whole frame. */
+      extend?: boolean;
       color?: string;
     };
 
@@ -103,7 +105,8 @@ export type Block =
   | { t: "pagebreak" };
 
 export interface SfDiagnostic {
-  severity: "error" | "warning";
+  /** "info" marks automatic repairs that need no action. */
+  severity: "error" | "warning" | "info";
   message: string;
   line: number;
   column: number;

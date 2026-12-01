@@ -3,7 +3,7 @@
  * document is split into, so each page stores exactly its own content.
  * parseSf(serializeSf(blocks)) yields the same blocks again.
  */
-import type { Block, CoordItem, Inline } from "./ast";
+import { SF_VERSION, type Block, type CoordItem, type Inline } from "./ast";
 
 /** Escapes text so it cannot be read as markup. */
 export function escapeText(value: string): string {
@@ -88,7 +88,7 @@ function coordItem(item: CoordItem): string {
     case "point":
       return `[[SF:POINT x=${attr(item.x)} y=${attr(item.y)}${extra(item.label, item.color)}/]]`;
     case "seg":
-      return `[[SF:SEGMENT from=${attr(item.a.join(","))} to=${attr(item.b.join(","))}${item.arrow ? " arrow=yes" : ""}${extra(item.label, item.color)}/]]`;
+      return `[[SF:${item.extend ? "LINE" : "SEGMENT"} from=${attr(item.a.join("|"))} to=${attr(item.b.join("|"))}${item.arrow ? " arrow=yes" : ""}${extra(item.label, item.color)}/]]`;
   }
 }
 
@@ -144,5 +144,5 @@ export function serializeBlocks(blocks: Block[]): string {
 
 /** SF text for a page chunk; marked with the version so it is always read as SF. */
 export function serializeDocument(blocks: Block[]): string {
-  return `[[SF:DOC version=1.0]]\n${serializeBlocks(blocks)}\n[[/SF:DOC]]`;
+  return `[[SF:DOC version=${SF_VERSION}]]\n${serializeBlocks(blocks)}\n[[/SF:DOC]]`;
 }

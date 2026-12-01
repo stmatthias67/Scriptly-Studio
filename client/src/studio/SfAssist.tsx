@@ -68,15 +68,26 @@ export function CopyPromptCard() {
 export function SfStatus({ text }: { text: string }) {
   const deferred = useDeferredValue(text);
   const parsed = useMemo(() => parseSf(deferred), [deferred]);
-  if (!parsed.isSf) return null;
-  const problems = parsed.diagnostics;
+  const problems = parsed.diagnostics.filter(item => item.severity !== "info");
+  const repairs = parsed.diagnostics.filter(item => item.severity === "info");
+  const hasMath = parsed.blocks.length > 0 && JSON.stringify(parsed.blocks).match(/"t":"(frac|root|sup|sub|bigop)"/);
+  if (!parsed.isSf && !hasMath) return null;
   return (
     <div className={`sf-status ${problems.length ? "has-problems" : ""}`} role="status">
       <span>
         {problems.length ? <AlertTriangle size={14} /> : <Check size={14} />}
-        Scriptly Format {parsed.version ?? SF_VERSION} erkannt
-        {problems.length ? ` · ${problems.length} Hinweis${problems.length === 1 ? "" : "e"}` : " · wird automatisch umgewandelt"}
+        {parsed.isSf
+          ? `Scriptly Format ${parsed.version ?? SF_VERSION} erkannt`
+          : "Mathematische Schreibweise erkannt"}
+        {problems.length
+          ? ` · ${problems.length} Hinweis${problems.length === 1 ? "" : "e"}`
+          : " · wird automatisch umgewandelt"}
       </span>
+      {repairs.length > 0 && (
+        <p className="sf-repairs">
+          Automatisch korrigiert: {repairs.map(item => item.message).join(" ")}
+        </p>
+      )}
       {problems.length > 0 && (
         <ul>
           {problems.slice(0, 6).map((problem, index) => (

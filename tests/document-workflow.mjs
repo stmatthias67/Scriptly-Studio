@@ -117,7 +117,8 @@ try {
   await page.goto(`${origin}/dokumente/neu`);
   await page.getByRole("button", { name: "KI-Prompt kopieren" }).click();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
-  expect(prompt).toContain("Scriptly Format (SF 1.0)");
+  expect(prompt).toContain("(SF 1.1)");
+  expect(prompt).toContain("```scriptly");
   expect(prompt).toContain("[[SF:FRAC num=");
   log(`KI-Prompt kopiert (${prompt.length} Zeichen, enthält Syntax und Beispiel).`);
 

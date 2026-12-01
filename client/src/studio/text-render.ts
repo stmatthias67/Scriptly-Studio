@@ -236,16 +236,19 @@ export function expandGlyph(source: FontSource, ch: string, size: number, varian
   const recipe: GlyphRecipe = ch === " " ? { method: "hand", parts: [{ kind: "char", ch, dx: 0, dy: 0, scale: 1 }], extraAdvance: 0 } : resolveGlyph(ch, source.has);
   const parts: ExpandedGlyph["parts"] = [];
   let pen = 0;
+  let previous = { start: 0, end: 0 };
   for (const part of recipe.parts) {
     const scale = part.scale;
-    const x = pen + part.dx * size;
+    let x = pen + part.dx * size;
     const y = -part.dy * size;
     if (part.kind === "char") {
       const fallback = recipe.method === "fallback" || (ch !== " " && !source.has(part.ch));
       const partVariant = part.ch === ch ? variant : 0;
       parts.push({ k: "text", ch: part.ch, x, y, size: size * scale, variant: partVariant, fallback });
       pen = x + textAdvance(source, part.ch, size * scale, partVariant, fallback);
+      previous = { start: x, end: pen };
     } else {
+      if (part.overPrevious) x = (previous.start + previous.end) / 2 + part.dx * size;
       parts.push({
         k: "strokes",
         lines: part.strokes.map(stroke => stroke.map(([px, py]) => [x + px * size * scale, y - py * size * scale] as [number, number])),
@@ -259,7 +262,10 @@ export function expandGlyph(source: FontSource, ch: string, size: number, varian
       lines: accentStrokes(recipe.accent, baseAdvance).map(stroke => stroke.map(([px, py]) => [px * size, -py * size] as [number, number])),
     });
   }
-  const result = { advance: pen + recipe.extraAdvance * size, parts };
+  const result = {
+    advance: Math.max(pen + recipe.extraAdvance * size, (recipe.minAdvance ?? 0) * size),
+    parts,
+  };
   if (expandCache.size > 20000) expandCache.clear();
   expandCache.set(key, result);
   return result;
@@ -291,6 +297,7 @@ export function layoutEnv(
     lineSpacing,
     penEm: source.penEm,
     measure: (ch, size, variant) => expandGlyph(source, ch, size, variant).advance,
+    hasGlyph: ch => Boolean(source.project) && source.has(ch),
     variantFor: (ch, occurrence) =>
       source.project && source.has(ch) ? variantForOccurrence(source.project, ch, occurrence) : 0,
   };
