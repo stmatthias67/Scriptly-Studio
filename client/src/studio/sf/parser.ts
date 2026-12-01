@@ -1083,6 +1083,13 @@ class Converter {
         else items.push({ c: [nested] });
         continue;
       }
+      if (child.k === "el" && BLOCK_TAGS.has(child.name) && child.name !== "ITEM") {
+        // Answer space, formulas or boxes between items belong to the item before.
+        const blocks = this.blockElement(child);
+        if (items.length) items[items.length - 1].c.push(...blocks);
+        else items.push({ c: blocks });
+        continue;
+      }
       const text = child.k === "text" ? child.v : this.textOf(child.children);
       const lines = text.split("\n").map(line => line.trim()).filter(Boolean);
       if (!lines.length) continue;
