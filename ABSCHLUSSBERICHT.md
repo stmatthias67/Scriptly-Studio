@@ -1,5 +1,14 @@
 # Scriptly Studio – Abschlussberichte
 
+## Runde 5 (01.12.2026): Echte ChatGPT-Antwort des Nutzers
+
+Die vom Nutzer kopierte ChatGPT-Antwort wurde überhaupt nicht als Scriptly Format erkannt; die ganze Syntax wäre sichtbar auf dem Blatt gelandet.
+
+- **Ursache 1 – asymmetrische Maskierung:** ChatGPT maskiert die Klammern als `\[\[SF:H1\]]` (öffnend beide, schließend nur eine). Die Reparatur erwartete `\[\[ … \]\]`. Jetzt wird jede Mischform erkannt; `\[[` bleibt die bewusste SF-Maskierung für ein wörtliches „[[“.
+- **Ursache 2 – Antwortzeilen in Listen:** `[[SF:SPACE lines=2/]]` zwischen `[[SF:ITEM]]`-Einträgen wurde verworfen. Blöcke zwischen Listenpunkten gehören jetzt zum vorherigen Punkt.
+- **Layout:** Zeilen mit Hochzahlen, Brüchen oder Wurzeln stießen an die Zeile darüber, weil sie dieselbe Unterlängen-Toleranz wie Fließtext bekamen. Höhere Zeilen halten jetzt vollen Abstand. Überschriften und „Aufgabe N“ bleiben mit ihrem Inhalt auf derselben Seite.
+- **Test:** Die Antwort liegt als `client/src/studio/sf/fixtures/chatgpt-arbeitsblatt.txt` bei; der Regressionstest prüft alle 16 Überschriften, 36 Brüche, 13 Wurzeln, 14 Potenzen, 19 Formeln, 2 Koordinatensysteme, Tabelle und 20 Antwortbereiche sowie, dass kein Markup sichtbar bleibt. Mit der echten Handschrift entsteht daraus ein 9-seitiges Dokument ohne fehlende Zeichen.
+
 ## Runde 4 (01.12.2026): Scriptly Format zuverlässig aus echten KI-Antworten, mit echter Handschrift
 
 ### Ursache

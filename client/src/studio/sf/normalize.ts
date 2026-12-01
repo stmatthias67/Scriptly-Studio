@@ -82,8 +82,13 @@ export function normalizeAiText(source: string): NormalizeResult {
   if (!RELAXED_TAG.test(text)) return { text, notes };
   text = unwrapCodeBlocks(text, notes);
   // Markdown-escaped brackets around tags: \[\[SF:BOLD\]\]
-  if (/\\\[\\\[\s*\/?\s*sf\s*:/i.test(text)) {
-    text = text.replace(/\\\[\\\[(\s*\/?\s*sf\s*:[^\n]*?)\\\]\\\]/gi, "[[$1]]");
+  // ChatGPT often escapes only some brackets: \[\[SF:H1\]] … \[\[/SF:H1\]].
+  // The second bracket must be escaped too: "\\[[" alone is SF's own escape for a literal "[[".
+  if (/\\?\[\\\[\s*\/?\s*sf\s*:/i.test(text)) {
+    text = text.replace(
+      /\\?\[\\\[(\s*\/?\s*sf\s*:[^\n\]]*?)\\?\]\\?\]/gi,
+      "[[$1]]"
+    );
     notes.push("Maskierte Klammern (\\[\\[ … \\]\\]) wurden als Markierungen erkannt.");
   }
   const before = text;

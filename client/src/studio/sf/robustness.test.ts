@@ -166,3 +166,42 @@ describe("Normalisierung greift nur bei Scriptly-Markierungen", () => {
     expect(convertMathSpans("Kosten: $5 bis $10")).toBeNull();
   });
 });
+
+describe("echte ChatGPT-Antwort (Arbeitsblatt, vom Nutzer kopiert)", () => {
+  it("erkennt asymmetrisch maskierte Klammern \\[\\[SF:H1\\]] und baut alle Elemente", async () => {
+    const fs = await import("node:fs");
+    const url = new URL("./fixtures/chatgpt-arbeitsblatt.txt", import.meta.url);
+    const doc = parseSf(fs.readFileSync(url, "utf8"));
+    expect(doc.isSf).toBe(true);
+    expect(doc.diagnostics.filter(item => item.severity !== "info")).toEqual([]);
+    const count: Record<string, number> = {};
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === "object") {
+        const type = (value as { t?: string }).t;
+        if (type) count[type] = (count[type] ?? 0) + 1;
+        Object.values(value).forEach(walk);
+      }
+    };
+    walk(doc.blocks);
+    expect(count).toMatchObject({ h: 16, list: 9, task: 10, frac: 36, root: 13, sup: 14, eq: 19, box: 5, pagebreak: 4, coord: 2, point: 8, seg: 2, table: 1, space: 20 });
+    // No markup or escape may remain in any visible text.
+    const texts: string[] = [];
+    const collect = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(collect);
+      else if (value && typeof value === "object") {
+        const node = value as { t?: string; v?: string };
+        if (node.t === "text" && node.v) texts.push(node.v);
+        Object.values(value).forEach(collect);
+      }
+    };
+    collect(doc.blocks);
+    expect(texts.join("")).not.toMatch(/\[\[|\]\]|SF:|\\/);
+  });
+
+  it("hängt Antwortzeilen zwischen Listenpunkten an den vorherigen Punkt", () => {
+    const doc = parseSf("[[SF:NUMLIST]] [[SF:ITEM]]a[[/SF:ITEM]] [[SF:SPACE lines=2/]] [[SF:ITEM]]b[[/SF:ITEM]] [[SF:SPACE lines=2/]] [[/SF:NUMLIST]]");
+    const list = doc.blocks[0] as Extract<Block, { t: "list" }>;
+    expect(list.items.map(item => item.c.map(block => block.t).join("+"))).toEqual(["p+space", "p+space"]);
+  });
+});

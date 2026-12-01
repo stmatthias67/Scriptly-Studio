@@ -595,6 +595,7 @@ class Engine {
         const scale = block.level === 1 ? 1.5 : block.level === 2 ? 1.25 : 1.1;
         const rows = this.inlineRows(block.c, width, size * scale, { ...PLAIN, bold: true }, block.align ?? ctx.align, path);
         if (rows.length && block.level <= 2) rows[0].gapBefore = 1;
+        rows.forEach(row => (row.keepWithNext = true));
         return this.offsetRows(rows, ctx);
       }
       case "align":
@@ -673,6 +674,7 @@ class Engine {
             ctx
           );
           head[0].gapBefore = 1;
+          head.forEach(row => (row.keepWithNext = true));
           head.forEach(row => (row.header = true));
           return [...head, ...rows];
         }
@@ -1183,6 +1185,8 @@ export interface Row {
   tableRow?: boolean;
   /** Generated label row (task title) that has no source content. */
   header?: boolean;
+  /** Headings and task titles are never left alone at the bottom of a page. */
+  keepWithNext?: boolean;
 }
 
 export interface PlacedRow {
@@ -1209,8 +1213,16 @@ const EPS = 0.08;
 /** Descenders may reach this far into the next line without moving it. */
 const DESCENDER_ROOM = 0.32;
 
-function gapLines(previous: Row, next: Row, L: number): number {
-  const needed = Math.max(0, previous.descent - DESCENDER_ROOM * L) + next.ascent;
+function gapLines(previous: Row, next: Row, L: number, fontSize = 0): number {
+  // Plain text rows may let descenders reach into the next line, as in real
+  // handwriting. Rows with taller content (exponents, fractions, roots, big
+  // headings) must clear the row above completely.
+  const tall =
+    fontSize > 0 &&
+    (next.ascent > fontSize * ASCENT * 1.08 || previous.descent > fontSize * DESCENT * 1.08);
+  const needed = tall
+    ? previous.descent + next.ascent + L * 0.1
+    : Math.max(0, previous.descent - DESCENDER_ROOM * L) + next.ascent;
   return Math.max(1, Math.ceil(needed / L - EPS)) + (next.gapBefore ?? 0);
 }
 
@@ -1250,7 +1262,7 @@ export function layoutDocument(
     lastLine = -1;
     clipped = false;
   };
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     endsWithBreak = Boolean(row.pageBreak);
     if (row.pageBreak) {
       current.push({ row, line: Math.max(0, lastLine) });
@@ -1259,8 +1271,16 @@ export function layoutDocument(
       continue;
     }
     const previous = current[current.length - 1]?.row;
-    let line = previous && !previous.pageBreak ? lastLine + gapLines(previous, row, L) : firstLine(row, L);
-    if (current.length && line + row.span > grid.lineCount - 1) {
+    let line = previous && !previous.pageBreak ? lastLine + gapLines(previous, row, L, env.fontSize) : firstLine(row, L);
+    // A heading or task title stays with the first row of its content.
+    const next = rows[index + 1];
+    const orphan =
+      row.keepWithNext &&
+      next &&
+      !next.pageBreak &&
+      current.length > 0 &&
+      line + row.span + gapLines(row, next, L, env.fontSize) + next.span > grid.lineCount - 1;
+    if (current.length && (orphan || line + row.span > grid.lineCount - 1)) {
       close();
       if (pages.length > maxPages) return null;
       line = firstLine(row, L);

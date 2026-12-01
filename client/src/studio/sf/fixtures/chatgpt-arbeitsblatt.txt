@@ -1,0 +1,149 @@
+\[\[SF:DOC version=1.0\]] \[\[SF:H1 align=center\]]1. Deutsch – Die Französische Revolution\[\[/SF:H1\]]
+
+\[\[SF:H2\]]1. Ursachen der Revolution\[\[/SF:H2\]]
+
+Vor der Revolution herrschte in Frankreich König Ludwig XVI. Die Bevölkerung war in drei Stände aufgeteilt.
+
+\[\[SF:LIST\]] \[\[SF:ITEM\]]1. Stand: Geistliche (Kirche)\[\[/SF:ITEM\]] \[\[SF:ITEM\]]2. Stand: Adel\[\[/SF:ITEM\]] \[\[SF:ITEM\]]3. Stand: Bürger, Bauern und Arbeiter\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+Der dritte Stand musste die meisten Steuern bezahlen, hatte aber nur wenige Rechte.
+
+Wichtige Ursachen: \[\[SF:LIST\]] \[\[SF:ITEM\]]Ungerechte Verteilung von Reichtum und Macht\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Hohe Steuern für die einfachen Menschen\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Hungersnot und Armut\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Einfluss der Aufklärung\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+\[\[SF:H2\]]2. Verlauf der Revolution\[\[/SF:H2\]]
+
+\[\[SF:LIST\]] \[\[SF:ITEM\]]\[\[SF:BOLD\]]1789:\[\[/SF:BOLD\]] Beginn der Französischen Revolution.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:BOLD\]]14. Juli 1789:\[\[/SF:BOLD\]] Sturm auf die Bastille.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:BOLD\]]1789:\[\[/SF:BOLD\]] Erklärung der Menschen- und Bürgerrechte.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:BOLD\]]1792:\[\[/SF:BOLD\]] Frankreich wird eine Republik.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:BOLD\]]1793:\[\[/SF:BOLD\]] König Ludwig XVI. wird hingerichtet.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:BOLD\]]1799:\[\[/SF:BOLD\]] Napoleon übernimmt die Macht.\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+\[\[SF:H2\]]3. Folgen der Revolution\[\[/SF:H2\]]
+
+\[\[SF:LIST\]] \[\[SF:ITEM\]]Die absolute Monarchie wurde abgeschafft.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Die Menschenrechte wurden gestärkt.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Adel und Kirche verloren viele Privilegien.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Die Ideen von Freiheit und Gleichheit verbreiteten sich in Europa.\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+\[\[SF:BOX\]]Merke: Die Französische Revolution begann 1789. Ihre wichtigsten Ziele waren Freiheit, Gleichheit und Brüderlichkeit.\[\[/SF:BOX\]]
+
+\[\[SF:PAGEBREAK/\]] \[\[SF:H1 align=center\]]2. Mathematik – Bruchrechnung\[\[/SF:H1\]]
+
+Berechne die folgenden Aufgaben. Schreibe deinen Rechenweg auf und kürze das Ergebnis vollständig.
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="2" den="5"/\]] + \[\[SF:FRAC num="1" den="5"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="7" den="9"/\]] - \[\[SF:FRAC num="2" den="9"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="1" den="3"/\]] + \[\[SF:FRAC num="1" den="6"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="5" den="8"/\]] - \[\[SF:FRAC num="1" den="4"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="2" den="3"/\]] · \[\[SF:FRAC num="3" den="4"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="5" den="6"/\]] · \[\[SF:FRAC num="2" den="5"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="3" den="4"/\]] : \[\[SF:FRAC num="2" den="5"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="7" den="10"/\]] : \[\[SF:FRAC num="1" den="2"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Kürze vollständig: \[\[SF:FRAC num="24" den="36"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:TASK\]]Berechne: \[\[SF:FRAC num="2" den="3"/\]] + \[\[SF:FRAC num="3" den="4"/\]]\[\[/SF:TASK\]] \[\[SF:SPACE lines=3/\]]
+
+\[\[SF:PAGEBREAK/\]] \[\[SF:H1 align=center\]]3. Mathematik – Wurzeln und Potenzen\[\[/SF:H1\]]
+
+\[\[SF:H2\]]1. Potenzen\[\[/SF:H2\]]
+
+Eine Potenz ist eine kurze Schreibweise für eine wiederholte Multiplikation.
+
+Beispiel:
+
+\[\[SF:EQ\]]2\[\[SF:SUP\]]3\[\[/SF:SUP\]] = 2 · 2 · 2 = 8\[\[/SF:EQ\]]
+
+Dabei gilt: \[\[SF:LIST\]] \[\[SF:ITEM\]]2 ist die Basis.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]3 ist der Exponent.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]8 ist der Potenzwert.\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+Wichtige Regeln:
+
+\[\[SF:EQ\]]a\[\[SF:SUP\]]1\[\[/SF:SUP\]] = a\[\[/SF:EQ\]] \[\[SF:EQ\]]a\[\[SF:SUP\]]0\[\[/SF:SUP\]] = 1 (a ≠ 0)\[\[/SF:EQ\]] \[\[SF:EQ\]]a\[\[SF:SUP\]]2\[\[/SF:SUP\]] = a · a\[\[/SF:EQ\]]
+
+Beispiele:
+
+\[\[SF:EQ\]]3\[\[SF:SUP\]]2\[\[/SF:SUP\]] = 9\[\[/SF:EQ\]] \[\[SF:EQ\]]4\[\[SF:SUP\]]3\[\[/SF:SUP\]] = 64\[\[/SF:EQ\]] \[\[SF:EQ\]]10\[\[SF:SUP\]]2\[\[/SF:SUP\]] = 100\[\[/SF:EQ\]]
+
+\[\[SF:H2\]]2. Wurzeln\[\[/SF:H2\]]
+
+Die \[\[SF:BOLD\]]Quadratwurzel\[\[/SF:BOLD\]] ist die Umkehrung des Quadrierens.
+
+Beispiel:
+
+\[\[SF:EQ\]]\[\[SF:SQRT\]]25\[\[/SF:SQRT\]] = 5, denn 5 · 5 = 25\[\[/SF:EQ\]]
+
+Weitere Beispiele:
+
+\[\[SF:LIST\]] \[\[SF:ITEM\]]\[\[SF:SQRT\]]9\[\[/SF:SQRT\]] = 3\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:SQRT\]]16\[\[/SF:SQRT\]] = 4\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:SQRT\]]36\[\[/SF:SQRT\]] = 6\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:SQRT\]]49\[\[/SF:SQRT\]] = 7\[\[/SF:ITEM\]] \[\[SF:ITEM\]]\[\[SF:SQRT\]]100\[\[/SF:SQRT\]] = 10\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+\[\[SF:BOX\]]Merke: Eine Quadratwurzel fragt: Welche Zahl mal sich selbst ergibt die Zahl unter dem Wurzelzeichen?\[\[/SF:BOX\]]
+
+\[\[SF:H2\]]3. Zusammenhang zwischen Wurzeln und Potenzen\[\[/SF:H2\]]
+
+Wurzeln und Potenzen sind Umkehroperationen.
+
+Beispiele:
+
+\[\[SF:EQ\]]5\[\[SF:SUP\]]2\[\[/SF:SUP\]] = 25\[\[/SF:EQ\]] \[\[SF:EQ\]]\[\[SF:SQRT\]]25\[\[/SF:SQRT\]] = 5\[\[/SF:EQ\]]
+
+\[\[SF:EQ\]]7\[\[SF:SUP\]]2\[\[/SF:SUP\]] = 49\[\[/SF:EQ\]] \[\[SF:EQ\]]\[\[SF:SQRT\]]49\[\[/SF:SQRT\]] = 7\[\[/SF:EQ\]]
+
+\[\[SF:PAGEBREAK/\]] \[\[SF:H1 align=center\]]4. Mathematik – Koordinatensystem\[\[/SF:H1\]]
+
+Ein Koordinatensystem geht auf beiden Achsen von -5 bis +5.
+
+Die Punkte: \[\[SF:LIST\]] \[\[SF:ITEM\]]A (2|3)\[\[/SF:ITEM\]] \[\[SF:ITEM\]]B (-3|2)\[\[/SF:ITEM\]] \[\[SF:ITEM\]]C (-2|-4)\[\[/SF:ITEM\]] \[\[SF:ITEM\]]D (4|-2)\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+\[\[SF:COORD x="-5..5" y="-5..5" grid=yes\]] \[\[SF:POINT x=2 y=3 label="A"/\]] \[\[SF:POINT x=-3 y=2 label="B"/\]] \[\[SF:POINT x=-2 y=-4 label="C"/\]] \[\[SF:POINT x=4 y=-2 label="D"/\]] \[\[SF:SEGMENT from="2,3" to="-3,2" label="AB"/\]] \[\[/SF:COORD\]]
+
+\[\[SF:BOX\]]Merke: Zuerst liest du den x-Wert (waagerecht), danach den y-Wert (senkrecht).\[\[/SF:BOX\]]
+
+\[\[SF:PAGEBREAK/\]] \[\[SF:H1 align=center\]]5. Gemischter Mathematik-Lernzettel\[\[/SF:H1\]]
+
+\[\[SF:H2\]]1. Brüche\[\[/SF:H2\]]
+
+Ein Bruch besteht aus Zähler und Nenner.
+
+\[\[SF:EQ\]]\[\[SF:FRAC\]]\[\[SF:NUM\]]3\[\[/SF:NUM\]]\[\[SF:DEN\]]4\[\[/SF:DEN\]]\[\[/SF:FRAC\]]\[\[/SF:EQ\]]
+
+Der Zähler steht oben, der Nenner unten.
+
+Wichtige Regeln:
+
+\[\[SF:LIST\]] \[\[SF:ITEM\]]Addieren: Bei gleichen Nennern die Zähler addieren.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Subtrahieren: Bei gleichen Nennern die Zähler subtrahieren.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Multiplizieren: Zähler mal Zähler und Nenner mal Nenner.\[\[/SF:ITEM\]] \[\[SF:ITEM\]]Dividieren: Mit dem Kehrwert multiplizieren.\[\[/SF:ITEM\]] \[\[/SF:LIST\]]
+
+Beispiele:
+
+\[\[SF:EQ\]]\[\[SF:FRAC num="1" den="4"/\]] + \[\[SF:FRAC num="2" den="4"/\]] = \[\[SF:FRAC num="3" den="4"/\]]\[\[/SF:EQ\]]
+
+\[\[SF:EQ\]]\[\[SF:FRAC num="2" den="3"/\]] · \[\[SF:FRAC num="3" den="5"/\]] = \[\[SF:FRAC num="6" den="15"/\]]\[\[/SF:EQ\]]
+
+\[\[SF:H2\]]2. Potenzen und Wurzeln\[\[/SF:H2\]]
+
+Potenzen: Eine Potenz bedeutet, dass eine Zahl mehrfach mit sich selbst multipliziert wird.
+
+\[\[SF:EQ\]]2\[\[SF:SUP\]]3\[\[/SF:SUP\]] = 2 · 2 · 2 = 8\[\[/SF:EQ\]]
+
+\[\[SF:EQ\]]3\[\[SF:SUP\]]2\[\[/SF:SUP\]] = 3 · 3 = 9\[\[/SF:EQ\]]
+
+Wurzeln: Die Quadratwurzel ist die Umkehrung des Quadrierens.
+
+\[\[SF:EQ\]]\[\[SF:SQRT\]]64\[\[/SF:SQRT\]] = 8\[\[/SF:EQ\]]
+
+\[\[SF:EQ\]]\[\[SF:SQRT\]]81\[\[/SF:SQRT\]] = 9\[\[/SF:EQ\]]
+
+\[\[SF:BOX\]]Merke: Potenzen multiplizieren gleiche Faktoren. Wurzeln suchen die passende Ausgangszahl.\[\[/SF:BOX\]]
+
+\[\[SF:H2\]]3. Aufgaben und Übungen\[\[/SF:H2\]]
+
+\[\[SF:NUMLIST\]] \[\[SF:ITEM\]]Berechne: \[\[SF:FRAC num="3" den="7"/\]] + \[\[SF:FRAC num="2" den="7"/\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: \[\[SF:FRAC num="5" den="6"/\]] - \[\[SF:FRAC num="1" den="3"/\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: \[\[SF:FRAC num="4" den="5"/\]] · \[\[SF:FRAC num="2" den="3"/\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: \[\[SF:FRAC num="3" den="4"/\]] : \[\[SF:FRAC num="2" den="3"/\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: 6\[\[SF:SUP\]]2\[\[/SF:SUP\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: 3\[\[SF:SUP\]]3\[\[/SF:SUP\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: \[\[SF:SQRT\]]121\[\[/SF:SQRT\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: \[\[SF:SQRT\]]144\[\[/SF:SQRT\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: 2\[\[SF:SUP\]]4\[\[/SF:SUP\]] + \[\[SF:SQRT\]]25\[\[/SF:SQRT\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[SF:ITEM\]]Berechne: \[\[SF:FRAC num="1" den="2"/\]] + \[\[SF:FRAC num="1" den="4"/\]]\[\[/SF:ITEM\]] \[\[SF:SPACE lines=2/\]] \[\[/SF:NUMLIST\]]
+
+\[\[SF:H3\]]Kleine Wertetabelle\[\[/SF:H3\]]
+
+\[\[SF:TABLE header=yes\]] \[\[SF:ROW\]]\[\[SF:CELL\]]Zahl x\[\[/SF:CELL\]]\[\[SF:CELL\]]Quadrat x²\[\[/SF:CELL\]]\[\[SF:CELL\]]Quadratwurzel von x²\[\[/SF:CELL\]]\[\[/SF:ROW\]] \[\[SF:ROW\]]\[\[SF:CELL\]]2\[\[/SF:CELL\]]\[\[SF:CELL\]]4\[\[/SF:CELL\]]\[\[SF:CELL\]]2\[\[/SF:CELL\]]\[\[/SF:ROW\]] \[\[SF:ROW\]]\[\[SF:CELL\]]3\[\[/SF:CELL\]]\[\[SF:CELL\]]9\[\[/SF:CELL\]]\[\[SF:CELL\]]3\[\[/SF:CELL\]]\[\[/SF:ROW\]] \[\[SF:ROW\]]\[\[SF:CELL\]]4\[\[/SF:CELL\]]\[\[SF:CELL\]]16\[\[/SF:CELL\]]\[\[SF:CELL\]]4\[\[/SF:CELL\]]\[\[/SF:ROW\]] \[\[SF:ROW\]]\[\[SF:CELL\]]5\[\[/SF:CELL\]]\[\[SF:CELL\]]25\[\[/SF:CELL\]]\[\[SF:CELL\]]5\[\[/SF:CELL\]]\[\[/SF:ROW\]] \[\[/SF:TABLE\]]
+
+\[\[SF:H3\]]Koordinatensystem\[\[/SF:H3\]]
+
+\[\[SF:COORD x="-5..5" y="-5..5" grid=yes\]] \[\[SF:POINT x=2 y=3 label="A"/\]] \[\[SF:POINT x=-3 y=2 label="B"/\]] \[\[SF:POINT x=-2 y=-4 label="C"/\]] \[\[SF:POINT x=4 y=-2 label="D"/\]] \[\[SF:SEGMENT from="2,3" to="-3,2" label="AB"/\]] \[\[/SF:COORD\]]
+
+\[\[SF:BOX\]]Tipp: Achte beim Rechnen auf die Reihenfolge der Rechenoperationen und kürze Brüche so weit wie möglich.\[\[/SF:BOX\]] \[\[/SF:DOC\]]
