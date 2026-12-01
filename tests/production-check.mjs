@@ -100,8 +100,13 @@ try {
       "Das gebaute Produktionsbundle exportiert deutsche Texte: Äpfel, Öl und Grüße."
     );
   await page.getByRole("button", { name: /Generieren/ }).click();
+  const missing = page.getByRole("dialog", {
+    name: "Fehlende Zeichen in deiner Handschrift",
+  });
+  await missing.getByRole("button", { name: "Trotzdem erstellen", exact: true }).click();
   await expect(page.locator(".studio-editor")).toBeVisible();
   await page.getByRole("button", { name: "Exportieren", exact: true }).click();
+  await missing.getByRole("button", { name: "Trotzdem exportieren", exact: true }).click();
   const wait = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Export starten", exact: true })

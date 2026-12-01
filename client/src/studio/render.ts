@@ -1,35 +1,28 @@
-import type {
-  FontProject,
-  PageElement,
-  PaperSettings,
-  StudioPage,
-} from "./types";
+import type { FontProject, PageElement, PaperSettings, StudioPage } from "./types";
 import { paperDimensions } from "./types";
-import {
-  getFontFamily,
-  glyphInkStrokes,
-  inkedVariants,
-  loadFontVariants,
-  variantForOccurrence,
-} from "./font-engine";
+import { loadFontVariants } from "./font-engine";
+import { drawTextElement, PX_PER_MM } from "./text-render";
 
-/** Rasterdichte, auf der alle Dokumentkoordinaten gespeichert werden. */
-export const PX_PER_MM = 96 / 25.4;
+export {
+  FALLBACK_FONT_STACK,
+  MIN_LINE_HEIGHT,
+  PX_PER_MM,
+  baselineOffset,
+  elementForGrid,
+  elementGrid,
+  fallbackCharacters,
+  inkStrokesForElement,
+  layoutTextElement,
+  lineHeightPx,
+  writingGridForPaper,
+  type PageInkStroke,
+} from "./text-render";
+
 export const MAX_RENDER_PIXELS = 16_000_000;
 
 export interface PagePixels {
   width: number;
   height: number;
-}
-export interface TextLine {
-  text: string;
-  paragraphEnd: boolean;
-}
-export interface TextLayout {
-  lines: TextLine[];
-  lineHeight: number;
-  height: number;
-  overflow: boolean;
 }
 
 export function mmToPx(value: number): number {
@@ -50,323 +43,6 @@ export function pagePixelDimensions(
 export function pageAspectRatio(paper: PaperSettings): number {
   const { width, height } = paperDimensions(paper);
   return width / height;
-}
-
-/**
- * Fonts for characters that a handwriting (or Caveat) does not contain. Caveat
- * comes first because it blends in with handwriting; the symbol fonts cover
- * marks such as ✓ and arrows on Windows, macOS/iOS and Linux, so no character
- * ends up as an empty box. Preview, PNG/JPEG and GoodNotes share this chain.
- */
-export const FALLBACK_FONT_STACK =
-  'Caveat, "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols", "DejaVu Sans", cursive';
-
-/** Smallest line height factor; equals the limit accepted in backups. */
-export const MIN_LINE_HEIGHT = 0.5;
-
-/** Height of one text line in page pixels, as every layout path computes it. */
-export function lineHeightPx(fontSize: number, lineHeight: number): number {
-  return Math.max(1, fontSize * Math.max(MIN_LINE_HEIGHT, lineHeight));
-}
-
-/**
- * How many laid-out lines fit into a block height. The renderer, the overflow
- * warning and the pagination all use this one rule.
- */
-export function fittingLineCount(
-  lines: TextLine[],
-  linePx: number,
-  height: number,
-  paragraphSpacing: number
-): number {
-  let top = 0;
-  let count = 0;
-  for (const line of lines) {
-    if (top + linePx > height + 0.5) break;
-    count += 1;
-    top += linePx + (line.paragraphEnd ? paragraphSpacing : 0);
-  }
-  return count;
-}
-
-function fontStyle(
-  element: Pick<PageElement, "fontSize"> &
-    Partial<Pick<PageElement, "italic" | "bold">>,
-  family: string
-): string {
-  const escapedFamily = family.replace(/"/g, '\\"');
-  return `${element.italic ? "italic " : ""}${element.bold ? "700 " : "400 "}${Math.max(1, element.fontSize)}px "${escapedFamily}", ${FALLBACK_FONT_STACK}`;
-}
-
-function wordsForLine(text: string): string[] {
-  const result: string[] = [];
-  let current = "";
-  for (const part of text.split(/(\s+)/)) {
-    if (!part) continue;
-    if (/^\s+$/.test(part)) {
-      current += " ";
-      continue;
-    }
-    if (current && !current.endsWith(" ")) current += " ";
-    current += part;
-    result.push(current);
-  }
-  return result;
-}
-
-/**
- * Pure, deliberately conservative text layout used for overflow feedback.
- * The renderer uses the same paragraph rules with canvas text measurements.
- */
-export function estimateTextLayout(
-  text: string,
-  width: number,
-  fontSize: number,
-  lineHeight = 1.5,
-  paragraphSpacing = 0,
-  height = Number.POSITIVE_INFINITY
-): TextLayout {
-  const usableWidth = Math.max(12, width);
-  const averageGlyph = Math.max(1, fontSize * 0.54);
-  const maxChars = Math.max(1, Math.floor(usableWidth / averageGlyph));
-  const lines: TextLine[] = [];
-  for (const paragraph of text.replace(/\r/g, "").split("\n")) {
-    if (!paragraph) {
-      lines.push({ text: "", paragraphEnd: true });
-      continue;
-    }
-    const words = paragraph.split(/\s+/);
-    let line = "";
-    for (const word of words) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (candidate.length > maxChars && line) {
-        lines.push({ text: line, paragraphEnd: false });
-        line = word;
-      } else if (candidate.length > maxChars) {
-        for (let index = 0; index < word.length; index += maxChars) {
-          const fragment = word.slice(index, index + maxChars);
-          if (index + maxChars < word.length)
-            lines.push({ text: fragment, paragraphEnd: false });
-          else line = fragment;
-        }
-      } else {
-        line = candidate;
-      }
-    }
-    lines.push({ text: line, paragraphEnd: true });
-  }
-  const linePx = lineHeightPx(fontSize, lineHeight);
-  const calculatedHeight = lines.reduce(
-    (sum, line) => sum + linePx + (line.paragraphEnd ? paragraphSpacing : 0),
-    0
-  );
-  return {
-    lines,
-    lineHeight: linePx,
-    height: calculatedHeight,
-    overflow: calculatedHeight > height + 0.5,
-  };
-}
-
-let measuringContext: CanvasRenderingContext2D | null | undefined;
-
-/** One reusable 2D context for layout measurements outside of rendering. */
-function measureContext(): CanvasRenderingContext2D | null {
-  if (typeof document === "undefined") return null;
-  if (measuringContext === undefined)
-    measuringContext = document.createElement("canvas").getContext("2d");
-  return measuringContext;
-}
-
-const inlineSpace = /[^\S\n]/;
-
-/**
- * Position in the original text right after the first `count` laid-out lines.
- * Line texts collapse whitespace runs to single spaces and may break inside
- * long words, so the original is walked character by character. Returns -1 if
- * the lines do not match the text, in which case callers fall back safely.
- */
-export function textOffsetAfterLines(
-  text: string,
-  lines: TextLine[],
-  count: number
-): number {
-  let position = 0;
-  for (const line of lines.slice(0, count)) {
-    for (const character of Array.from(line.text)) {
-      if (character === " ") {
-        while (position < text.length && inlineSpace.test(text[position]))
-          position += 1;
-        continue;
-      }
-      while (
-        position < text.length &&
-        !text.startsWith(character, position) &&
-        inlineSpace.test(text[position])
-      )
-        position += 1;
-      if (!text.startsWith(character, position)) return -1;
-      position += character.length;
-    }
-    if (line.paragraphEnd) {
-      while (position < text.length && inlineSpace.test(text[position]))
-        position += 1;
-      if (text[position] === "\n") position += 1;
-    }
-  }
-  return position;
-}
-
-/** Splits only at the renderer's plain-text paragraph/word boundaries for the continuation command. */
-export function splitTextForHeight(
-  source: Pick<
-    PageElement,
-    "text" | "width" | "height" | "fontSize" | "lineHeight" | "paragraphSpacing"
-  > &
-    Partial<
-      Pick<
-        PageElement,
-        | "fontId"
-        | "bold"
-        | "italic"
-        | "letterSpacing"
-        | "widthScale"
-        | "wordSpacing"
-        | "slant"
-      >
-    >,
-  /** Usable height; defaults to the block height (see textHeightOnPage). */
-  height = source.height
-): { visible: string; overflow: string } {
-  const element = { ...source, height };
-  const layout = estimateTextLayout(
-    element.text,
-    element.width,
-    element.fontSize,
-    element.lineHeight,
-    element.paragraphSpacing
-  );
-  const context = measureContext();
-  // Same measurement and wrapping as the renderer, so the warning matches the page.
-  if (context)
-    layout.lines = textLines(
-      element.text,
-      Math.max(1, element.width),
-      textMeasurer(context, element)
-    );
-  const maxLines = fittingLineCount(
-    layout.lines,
-    layout.lineHeight,
-    element.height,
-    element.paragraphSpacing
-  );
-  if (layout.lines.length <= maxLines)
-    return { visible: element.text, overflow: "" };
-  const offset = textOffsetAfterLines(element.text, layout.lines, maxLines);
-  if (offset >= 0) {
-    // Cutting the original keeps every character, tab and double space intact.
-    const visible = element.text.slice(0, offset).trimEnd();
-    const overflow = element.text.slice(offset).replace(/^\s+/, "");
-    if (overflow) return { visible, overflow };
-    return { visible: element.text, overflow: "" };
-  }
-  const before = layout.lines.slice(0, maxLines);
-  const after = layout.lines.slice(maxLines);
-  const join = (lines: TextLine[]) =>
-    lines.reduce((out, line, index) => {
-      const separator =
-        index === 0 ? "" : lines[index - 1].paragraphEnd ? "\n" : " ";
-      return `${out}${separator}${line.text}`;
-    }, "");
-  return { visible: join(before).trimEnd(), overflow: join(after).trimStart() };
-}
-
-type TextBlock = Parameters<typeof splitTextForHeight>[0];
-
-/** Most pages a single pagination may produce (the backup limit per document). */
-export const MAX_PAGINATED_PAGES = 2000;
-
-/**
- * Splits a text into consecutive page chunks, using exactly the renderer's line
- * breaking. `firstHeight` is the usable height on the starting page and
- * `nextHeight` on every following page. Every chunk is a slice of the original
- * text, so joining them loses or repeats nothing; leading blank lines of a new
- * page are skipped. A page always takes at least one line, so oversized words
- * or tiny boxes can never loop forever. Returns null if the text would need
- * more than `maxPages` chunks.
- */
-export function paginateText(
-  element: TextBlock,
-  firstHeight: number,
-  nextHeight: number,
-  maxPages = MAX_PAGINATED_PAGES
-): string[] | null {
-  const chunks: string[] = [];
-  const oneLine = lineHeightPx(element.fontSize, element.lineHeight);
-  let remaining = element.text;
-  while (remaining) {
-    if (chunks.length >= maxPages) return null;
-    const height = chunks.length ? nextHeight : firstHeight;
-    let split = splitTextForHeight({ ...element, text: remaining }, height);
-    if (split.overflow && !split.visible.trim())
-      // Not even one line fits: take one line anyway to guarantee progress.
-      split = splitTextForHeight({ ...element, text: remaining }, oneLine);
-    if (!split.overflow || split.overflow.length >= remaining.length) {
-      chunks.push(remaining);
-      break;
-    }
-    // Only blank lines before the cut: never emit an empty page for them.
-    if (split.visible.trim()) chunks.push(split.visible);
-    remaining = split.overflow;
-  }
-  return chunks.length ? chunks : [""];
-}
-
-/**
- * Height of a text block that is really usable on its page. A line counts as
- * visible while its baseline lies on the page; lines further down are cut off
- * by the page edge and therefore count as overflow, even if the block itself
- * reaches below the page. Rotated blocks keep their own height.
- */
-export function textHeightOnPage(
-  element: Pick<
-    PageElement,
-    "y" | "height" | "rotation" | "fontId" | "fontSize" | "lineHeight"
-  >,
-  paper: PaperSettings
-): number {
-  if (Math.abs(element.rotation % 360) > 0.01) return element.height;
-  const page = pagePixelDimensions(paper).height;
-  const room =
-    page -
-    element.y +
-    lineHeightPx(element.fontSize, element.lineHeight) -
-    baselineOffset(element.fontId || "caveat", element.fontSize);
-  return Math.max(0, Math.min(element.height, room));
-}
-
-export function missingGlyphs(
-  text: string,
-  fontId: string,
-  fonts: FontProject[] = []
-): string[] {
-  if (!fontId || fontId === "caveat" || fontId === "manrope") return [];
-  const project = fonts.find(font => font.id === fontId);
-  if (!project)
-    return Array.from(
-      new Set(Array.from(text).filter(character => !/\s/.test(character)))
-    );
-  return Array.from(
-    new Set(
-      Array.from(text).filter(
-        character =>
-          !/\s/.test(character) &&
-          !project.glyphs[character]?.variants?.some(
-            variant => variant.length > 0
-          )
-      )
-    )
-  );
 }
 
 function safeColor(value: string, fallback: string): string {
@@ -660,226 +336,6 @@ function drawPaperTemplate(
   ctx.restore();
 }
 
-/** Writing settings of a text block that used to belong to the font. */
-function writingSettings(
-  element: Partial<Pick<PageElement, "widthScale" | "wordSpacing" | "slant">>
-) {
-  const widthScale = Math.min(
-    3,
-    Math.max(0.3, (element.widthScale ?? 100) / 100)
-  );
-  return {
-    widthScale,
-    wordSpacing: Number.isFinite(element.wordSpacing)
-      ? (element.wordSpacing ?? 0)
-      : 0,
-    slant: Math.tan(
-      (Math.max(-45, Math.min(45, element.slant ?? 0)) * Math.PI) / 180
-    ),
-  };
-}
-
-/** Width of a run of text as the renderer will place it, letter by letter. */
-function textMeasurer(
-  ctx: CanvasRenderingContext2D,
-  element: Pick<PageElement, "fontSize"> &
-    Partial<
-      Pick<
-        PageElement,
-        | "fontId"
-        | "bold"
-        | "italic"
-        | "letterSpacing"
-        | "widthScale"
-        | "wordSpacing"
-        | "slant"
-      >
-    >
-) {
-  const { widthScale, wordSpacing } = writingSettings(element);
-  ctx.font = fontStyle(element, getFontFamily(element.fontId || "caveat"));
-  ctx.letterSpacing = `${element.letterSpacing || 0}px`;
-  const cache = new Map<string, number>();
-  const advance = (character: string) => {
-    let width = cache.get(character);
-    if (width === undefined) {
-      width = ctx.measureText(character).width;
-      cache.set(character, width);
-    }
-    return width * widthScale + (/\s/.test(character) ? wordSpacing : 0);
-  };
-  return (text: string) =>
-    Array.from(text).reduce((sum, character) => sum + advance(character), 0);
-}
-
-function textLines(
-  text: string,
-  width: number,
-  measure: (text: string) => number
-): TextLine[] {
-  const output: TextLine[] = [];
-  for (const paragraph of text.replace(/\r/g, "").split("\n")) {
-    if (!paragraph) {
-      output.push({ text: "", paragraphEnd: true });
-      continue;
-    }
-    const words = paragraph.split(/\s+/);
-    let committed = "";
-    for (const word of words) {
-      const candidate = committed ? `${committed} ${word}` : word;
-      if (measure(candidate) <= width) {
-        committed = candidate;
-        continue;
-      }
-      if (committed) {
-        output.push({ text: committed.trimEnd(), paragraphEnd: false });
-        committed = "";
-      }
-      let fragment = "";
-      for (const letter of word) {
-        if (measure(`${fragment}${letter}`) > width && fragment) {
-          output.push({ text: fragment, paragraphEnd: false });
-          fragment = letter;
-        } else {
-          fragment += letter;
-        }
-      }
-      committed = fragment;
-    }
-    output.push({ text: committed.trimEnd(), paragraphEnd: true });
-  }
-  return output;
-}
-
-interface LaidGlyph {
-  character: string;
-  variant: number;
-  font: string;
-  /** Horizontal space the glyph takes before compression, in page pixels. */
-  advance: number;
-}
-
-interface LaidLine {
-  /** Top of the line inside the text block. */
-  top: number;
-  /** Left edge of the first glyph after alignment. */
-  start: number;
-  /** Horizontal compression when a line is wider than the block, like fillText's maxWidth. */
-  squeeze: number;
-  glyphs: LaidGlyph[];
-}
-
-/**
- * Places every character of a text block. Preview, export and the editable ink
- * export all use this, so letters land in exactly the same spot everywhere.
- * Repeated letters cycle through the drawn variants of a handwriting font.
- */
-function layoutText(
-  ctx: CanvasRenderingContext2D,
-  element: PageElement,
-  project?: FontProject
-): { lines: LaidLine[]; baseline: number } {
-  const { widthScale, wordSpacing } = writingSettings(element);
-  const width = Math.max(1, element.width);
-  const lineHeight = lineHeightPx(element.fontSize, element.lineHeight);
-  const baseFamily = getFontFamily(element.fontId || "caveat");
-  const measure = textMeasurer(ctx, element);
-  const occurrences = new Map<string, number>();
-  const lines: LaidLine[] = [];
-  let top = 0;
-  const allLines = textLines(element.text, width, measure);
-  const visibleLines = allLines.slice(
-    0,
-    fittingLineCount(
-      allLines,
-      lineHeight,
-      element.height,
-      element.paragraphSpacing
-    )
-  );
-  for (const line of visibleLines) {
-    const glyphs = Array.from(line.text).map(character => {
-      const space = /\s/.test(character);
-      const seen = occurrences.get(character) ?? 0;
-      if (!space) occurrences.set(character, seen + 1);
-      const variant = project
-        ? variantForOccurrence(project, character, seen)
-        : 0;
-      ctx.font = fontStyle(
-        element,
-        project ? getFontFamily(project.id, variant) : baseFamily
-      );
-      return {
-        character,
-        variant,
-        font: ctx.font,
-        advance:
-          ctx.measureText(character).width * widthScale +
-          (space ? wordSpacing : 0),
-      };
-    });
-    const total = glyphs.reduce((sum, glyph) => sum + glyph.advance, 0);
-    const squeeze = total > width && total > 0 ? width / total : 1;
-    const used = total * squeeze;
-    const start =
-      element.align === "center"
-        ? (width - used) / 2
-        : element.align === "right"
-          ? width - used
-          : 0;
-    lines.push({ top, start, squeeze, glyphs });
-    top += lineHeight + (line.paragraphEnd ? element.paragraphSpacing : 0);
-  }
-  return {
-    lines,
-    baseline: baselineOffset(element.fontId || "caveat", element.fontSize),
-  };
-}
-
-/** True if a handwriting has drawn ink for this character in any variant. */
-export function hasInkGlyph(
-  project: FontProject | undefined,
-  character: string
-): boolean {
-  return Boolean(project && inkedVariants(project.glyphs?.[character]).length);
-}
-
-function drawTextElement(
-  ctx: CanvasRenderingContext2D,
-  element: PageElement,
-  project?: FontProject,
-  /** Only paint characters without ink; the inked ones are exported as strokes. */
-  fallbackOnly = false
-): void {
-  const { widthScale, slant } = writingSettings(element);
-  ctx.save();
-  ctx.translate(element.x, element.y);
-  ctx.rotate((element.rotation * Math.PI) / 180);
-  ctx.fillStyle = safeColor(element.color, "#354c43");
-  ctx.textBaseline = "top";
-  ctx.textAlign = "left";
-  const { lines, baseline } = layoutText(ctx, element, project);
-  for (const line of lines) {
-    let x = line.start;
-    for (const glyph of line.glyphs) {
-      if (
-        !/\s/.test(glyph.character) &&
-        !(fallbackOnly && hasInkGlyph(project, glyph.character))
-      ) {
-        ctx.font = glyph.font;
-        ctx.save();
-        ctx.translate(x, line.top + baseline);
-        if (slant) ctx.transform(1, 0, -slant, 1, 0, 0);
-        ctx.scale(widthScale * line.squeeze, 1);
-        ctx.fillText(glyph.character, 0, -baseline);
-        ctx.restore();
-      }
-      x += glyph.advance * line.squeeze;
-    }
-  }
-  ctx.restore();
-}
-
 function drawArrowHead(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -1007,15 +463,11 @@ async function drawElement(
   ctx: CanvasRenderingContext2D,
   element: PageElement,
   fonts: FontProject[],
-  fallbackOnly = false
+  pageHeight: number,
+  paperOnly = false
 ): Promise<void> {
   if (element.type === "text") {
-    drawTextElement(
-      ctx,
-      element,
-      fonts.find(font => font.id === element.fontId),
-      fallbackOnly
-    );
+    drawTextElement(ctx, element, fonts, pageHeight, paperOnly);
     return;
   }
   if (element.type === "image") {
@@ -1040,8 +492,34 @@ async function drawElement(
     }
     return;
   }
-  void fonts;
   drawGraphicElement(ctx, element);
+}
+
+/** True if a text element is written with a handwriting and can become GoodNotes ink. */
+export function canExportAsInk(
+  element: PageElement,
+  project: FontProject | undefined
+): project is FontProject {
+  return element.type === "text" && Boolean(project) && Boolean(element.text.trim());
+}
+
+/** Characters without ink (fallback font) of an element; kept for older callers. */
+export function missingGlyphs(
+  text: string,
+  fontId: string,
+  fonts: FontProject[] = []
+): string[] {
+  const project = fonts.find(font => font.id === fontId);
+  if (!project) return [];
+  return Array.from(
+    new Set(
+      Array.from(text).filter(
+        character =>
+          !/\s/.test(character) &&
+          !project.glyphs[character]?.variants?.some(variant => variant.length > 0)
+      )
+    )
+  );
 }
 
 /**
@@ -1054,10 +532,9 @@ export async function renderPage(
   scale = 1,
   pageNumber = 1,
   /**
-   * Text elements exported separately as editable ink. Of these, only the
-   * characters without drawn ink are painted (in the fallback font, at their
-   * exact layout position), so a missing character never turns the whole
-   * block into pixels.
+   * Text elements exported separately as editable ink. Of these, only what
+   * cannot be ink is painted (characters in the fallback font and highlighter
+   * marks), at the exact layout position.
    */
   inkElementIds: ReadonlySet<string> = new Set()
 ): Promise<HTMLCanvasElement> {
@@ -1098,148 +575,13 @@ export async function renderPage(
     drawPaperTemplate(context, page.paper, base.width, base.height, pageNumber);
   }
   for (const element of page.elements)
-    await drawElement(context, element, fonts, inkElementIds.has(element.id));
+    await drawElement(
+      context,
+      element,
+      fonts,
+      base.height,
+      inkElementIds.has(element.id)
+    );
   return canvas;
 }
 
-export interface PaperTextBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  /** Line height as a multiple of the font size, so lines land on the sheet lines. */
-  lineHeight: number;
-  lines: number;
-}
-
-/**
- * Distance from the top of a text block to the baseline of its first line for a
- * font. Text is drawn with the "top" baseline, so this is what places a line on
- * a ruled line. Falls back to a typical handwriting value outside the browser.
- */
-export function baselineOffset(fontId: string, fontSize: number): number {
-  if (typeof document === "undefined") return fontSize * 0.72;
-  const context = document.createElement("canvas").getContext("2d");
-  if (!context) return fontSize * 0.72;
-  context.font = fontStyle({ fontSize }, getFontFamily(fontId || "caveat"));
-  context.textBaseline = "alphabetic";
-  const fromBaseline = context.measureText("H").actualBoundingBoxAscent;
-  context.textBaseline = "top";
-  const fromTop = context.measureText("H").actualBoundingBoxAscent;
-  const offset = fromBaseline - fromTop;
-  return Number.isFinite(offset) && offset > 0 ? offset : fontSize * 0.72;
-}
-
-/** The text block that puts every line of handwriting on the writing lines of a sheet. */
-export function textBoxOnPaper(
-  paper: PaperSettings,
-  fontId: string,
-  fontSize: number
-): PaperTextBox | undefined {
-  const layout = paper.textLayout;
-  if (!layout) return undefined;
-  const page = pagePixelDimensions(paper);
-  const spacing = Math.max(1, mmToPx(layout.lineSpacing));
-  const firstLine = mmToPx(layout.firstLine);
-  const x = mmToPx(layout.insetLeft);
-  const right = page.width - mmToPx(layout.insetRight);
-  const bottomLimit = page.height - mmToPx(3);
-  const lines = Math.max(
-    1,
-    Math.floor((bottomLimit - firstLine) / spacing) + 1
-  );
-  return {
-    x,
-    y: firstLine - baselineOffset(fontId, fontSize),
-    width: Math.max(20, right - x),
-    height: lines * spacing,
-    lineHeight: spacing / Math.max(1, fontSize),
-    lines,
-  };
-}
-
-/** A stroke placed on the page, in page pixels (96 per inch, origin top left). */
-export interface PageInkStroke {
-  points: Array<{ x: number; y: number }>;
-  width: number;
-  color: string;
-}
-
-/**
- * True when a text element has at least one character drawn in its own
- * handwriting. Such a block is exported as GoodNotes ink character by
- * character; characters without ink are painted in the fallback font instead
- * of turning the whole block into pixels.
- */
-export function canExportAsInk(
-  element: PageElement,
-  project: FontProject | undefined
-): project is FontProject {
-  if (element.type !== "text" || !project || !element.text.trim()) return false;
-  return Array.from(element.text).some(
-    character => !/\s/.test(character) && hasInkGlyph(project, character)
-  );
-}
-
-/** Visible characters of a text element that its handwriting has no ink for. */
-export function fallbackCharacters(
-  element: PageElement,
-  project: FontProject | undefined
-): string[] {
-  if (element.type !== "text") return [];
-  return Array.from(element.text).filter(
-    character => !/\s/.test(character) && !hasInkGlyph(project, character)
-  );
-}
-
-/**
- * Lays a text element out exactly like the renderer (same line breaks, variant
- * cycling, alignment, compression and rotation) and returns the pen strokes of
- * every character instead of pixels.
- */
-export function inkStrokesForElement(
-  element: PageElement,
-  project: FontProject
-): PageInkStroke[] {
-  if (typeof document === "undefined") return [];
-  const ctx = document.createElement("canvas").getContext("2d");
-  if (!ctx) return [];
-  const { widthScale, slant } = writingSettings(element);
-  const size = element.fontSize;
-  const angle = (element.rotation * Math.PI) / 180;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  const toPage = (x: number, y: number) => ({
-    x: element.x + x * cos - y * sin,
-    y: element.y + x * sin + y * cos,
-  });
-  const color = safeColor(element.color, "#354c43");
-  const { lines, baseline } = layoutText(ctx, element, project);
-  const result: PageInkStroke[] = [];
-  for (const line of lines) {
-    let x = line.start;
-    const baseY = line.top + baseline;
-    for (const glyph of line.glyphs) {
-      if (!/\s/.test(glyph.character))
-        for (const stroke of glyphInkStrokes(
-          project,
-          glyph.character,
-          glyph.variant
-        ))
-          result.push({
-            color,
-            width: Math.max(0.3, stroke.width * size),
-            points: stroke.points.map(point =>
-              toPage(
-                x +
-                  point.x * size * widthScale * line.squeeze +
-                  slant * point.y * size,
-                baseY - point.y * size
-              )
-            ),
-          });
-      x += glyph.advance * line.squeeze;
-    }
-  }
-  return result;
-}

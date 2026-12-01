@@ -136,9 +136,54 @@ function formatDate(timestamp: number) {
 }
 
 /** Pen width range in drawing units; 8 matches a fineliner in documents. */
-const PEN_MIN = 1;
-const PEN_MAX = 30;
-const PEN_DEFAULT = 8;
+/**
+ * "Dicke" uses the values of GoodNotes pens (millimetres on the page, 0.05
+ * steps). Strokes are stored in drawing units (400 per em), so the value is
+ * converted at the reference writing size: the default document font size of
+ * 28 px (one em = 7.41 mm), at which text fills a standard 6 mm ruled line.
+ * A letter written with "0,35" then looks like GoodNotes handwriting with a
+ * 0.35 mm pen; at other font sizes the pen scales with the letters.
+ */
+const REFERENCE_FONT_PX = 28;
+const PEN_UNITS_PER_MM = 400 / ((REFERENCE_FONT_PX * 25.4) / 96);
+const DICKE_MIN = 0.1;
+const DICKE_MAX = 1.5;
+const DICKE_STEP = 0.05;
+const DICKE_DEFAULT = 0.35;
+const DICKE_KEY = "scriptly-font-dicke";
+const toUnits = (dicke: number) => dicke * PEN_UNITS_PER_MM;
+const toDicke = (units: number) =>
+  Math.round((units / PEN_UNITS_PER_MM) / DICKE_STEP) * DICKE_STEP;
+
+function readDicke(): number {
+  try {
+    const stored = Number(localStorage.getItem(DICKE_KEY));
+    if (Number.isFinite(stored) && stored >= DICKE_MIN && stored <= DICKE_MAX)
+      return stored;
+  } catch {
+    // Storage may be unavailable; the default is used.
+  }
+  return DICKE_DEFAULT;
+}
+
+/** Characters requested via ?zeichen=… and the page to return to (?zurueck=…). */
+function readCharacterRequest(): { characters: string[]; back: string | null } {
+  if (typeof window === "undefined") return { characters: [], back: null };
+  const params = new URLSearchParams(window.location.search);
+  const characters = Array.from(
+    new Set(
+      Array.from(params.get("zeichen") ?? "").filter(character => {
+        const code = character.codePointAt(0) ?? 0;
+        return code > 32 && !/\s/.test(character) && !(code >= 0x7f && code < 0xa0);
+      })
+    )
+  ).slice(0, 80);
+  const back = params.get("zurueck");
+  return {
+    characters,
+    back: back && /^\/(?!\/)[^\s]*$/.test(back) ? back : null,
+  };
+}
 
 /** The four writing lines of a school notebook, derived from the font baseline. */
 function guideLines(baseline: number) {
@@ -170,12 +215,26 @@ function FontWorkspace({
   const projectRef = useRef<FontProject>(initialProject);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const activePointer = useRef<number | null>(null);
+  const [request] = useState(readCharacterRequest);
+  const groups: ReadonlyArray<{
+    id: string;
+    label: string;
+    characters: readonly string[];
+  }> = request.characters.length
+    ? [
+        { id: "missing", label: t.missingGroup, characters: request.characters },
+        ...fontCharacterGroups,
+      ]
+    : fontCharacterGroups;
+  const firstCharacter = request.characters[0] ?? "A";
   const strokesRef = useRef<Stroke[]>(
-    cloneStrokes(currentVariantStrokes(initialProject, "A", 0))
+    cloneStrokes(currentVariantStrokes(initialProject, firstCharacter, 0))
   );
   const [project, setProject] = useState(initialProject);
-  const [groupId, setGroupId] = useState<FontGroupId>("upper");
-  const [activeCharacter, setActiveCharacter] = useState("A");
+  const [groupId, setGroupId] = useState<FontGroupId | "missing">(
+    request.characters.length ? "missing" : "upper"
+  );
+  const [activeCharacter, setActiveCharacter] = useState(firstCharacter);
   const [activeVariant, setActiveVariant] = useState(0);
   const [strokes, setStrokes] = useState<Stroke[]>(() =>
     cloneStrokes(strokesRef.current)
@@ -183,7 +242,15 @@ function FontWorkspace({
   const [undoStack, setUndoStack] = useState<StrokeHistory>([]);
   const [redoStack, setRedoStack] = useState<StrokeHistory>([]);
   const [tool, setTool] = useState<Tool>("pen");
-  const [penWidth, setPenWidth] = useState<number>(PEN_DEFAULT);
+  const [dicke, setDicke] = useState<number>(readDicke);
+  const penWidth = toUnits(dicke);
+  useEffect(() => {
+    try {
+      localStorage.setItem(DICKE_KEY, String(dicke));
+    } catch {
+      // A convenience only.
+    }
+  }, [dicke]);
   const [showGuides, setShowGuides] = useState(true);
   // Display size only: drawing happens in fixed 400-unit coordinates, so this
   // never changes the stored strokes, pen width or the font in documents.
@@ -331,9 +398,7 @@ function FontWorkspace({
   }, [project, activeVariant]);
 
   const currentVariants = getVariants(project.glyphs[activeCharacter]);
-  const group =
-    fontCharacterGroups.find(item => item.id === groupId) ??
-    fontCharacterGroups[0];
+  const group = groups.find(item => item.id === groupId) ?? groups[0];
   const allCharacters = fontCharacterGroups.flatMap(item => item.characters);
   const finished = projectCharacterCount(project);
   const overallProgress = allCharacters.length
@@ -640,6 +705,53 @@ function FontWorkspace({
         </div>
       </header>
 
+      {request.back && (
+        <section className="font-missing-banner card" role="status">
+          <div>
+            <strong>{t.missingBanner}</strong>
+            <span className="font-missing-list">
+              {request.characters.map(character => (
+                <button
+                  key={character}
+                  type="button"
+                  className={
+                    containsInk(currentVariantStrokes(project, character, 0))
+                      ? "done"
+                      : ""
+                  }
+                  onClick={() => {
+                    setGroupId("missing");
+                    switchCharacter(character);
+                  }}
+                >
+                  {character}
+                </button>
+              ))}
+            </span>
+            <small>
+              {(() => {
+                const open = request.characters.filter(
+                  character =>
+                    !containsInk(currentVariantStrokes(project, character, 0))
+                ).length;
+                return open ? `${open} ${t.missingOpen}` : t.missingDone;
+              })()}
+            </small>
+          </div>
+          <button
+            className="btn primary"
+            type="button"
+            onClick={() => {
+              persistStrokes(strokesRef.current);
+              navigate(request.back as string);
+            }}
+          >
+            <ChevronLeft size={16} />
+            {t.backToDocument}
+          </button>
+        </section>
+      )}
+
       <section className="font-overview card" aria-label={t.progress}>
         <div className="font-progress-label">
           <span>{t.progress}</span>
@@ -667,7 +779,7 @@ function FontWorkspace({
             role="tablist"
             aria-label={t.characterGroups}
           >
-            {fontCharacterGroups.map(item => (
+            {groups.map(item => (
               <button
                 key={item.id}
                 type="button"
@@ -675,7 +787,7 @@ function FontWorkspace({
                 aria-selected={groupId === item.id}
                 className={groupId === item.id ? "active" : ""}
                 onClick={() => {
-                  setGroupId(item.id);
+                  setGroupId(item.id as FontGroupId | "missing");
                   switchCharacter(item.characters[0]);
                 }}
               >
@@ -900,26 +1012,30 @@ function FontWorkspace({
               <i
                 aria-hidden="true"
                 style={{
-                  width: Math.max(2, penWidth),
-                  height: Math.max(2, penWidth),
+                  width: Math.min(44, Math.max(2, penWidth * (viewScale / 100) * 1.1)),
+                  height: Math.min(44, Math.max(2, penWidth * (viewScale / 100) * 1.1)),
                 }}
               />
               <input
                 type="range"
-                min={PEN_MIN}
-                max={PEN_MAX}
-                step={0.5}
-                value={penWidth}
+                min={DICKE_MIN}
+                max={DICKE_MAX}
+                step={DICKE_STEP}
+                value={dicke}
                 aria-label={t.penWidth}
-                onChange={event => setPenWidth(Number(event.target.value))}
+                onChange={event => setDicke(Number(event.target.value))}
               />
               <NumberField
-                value={penWidth}
-                min={PEN_MIN}
-                max={PEN_MAX}
-                decimals={1}
+                value={dicke}
+                min={DICKE_MIN}
+                max={DICKE_MAX}
+                decimals={2}
                 aria-label={t.penWidth}
-                onChange={setPenWidth}
+                onChange={value =>
+                  setDicke(
+                    Math.min(DICKE_MAX, Math.max(DICKE_MIN, toDicke(toUnits(value))))
+                  )
+                }
               />
             </label>
             <div className="font-tool-actions">

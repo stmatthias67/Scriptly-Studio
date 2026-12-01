@@ -1003,3 +1003,46 @@ html[data-theme="dark"] .character-cell.complete:not(.selected) {
   margin: 0 auto 12px;
   max-width: 440px;
 }
+
+/* Missing characters requested by a document */
+.font-missing-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border: 1px solid #edcf8b;
+  border-radius: 14px;
+  background: #fff8e5;
+  color: #4c3d17;
+}
+.font-missing-banner > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.font-missing-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.font-missing-list button {
+  min-width: 32px;
+  height: 32px;
+  border: 1px solid #e2c47c;
+  border-radius: 8px;
+  background: #fffdf6;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+.font-missing-list button.done {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.font-missing-banner small {
+  color: #7a6430;
+}

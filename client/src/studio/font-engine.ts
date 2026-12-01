@@ -10,6 +10,8 @@ const installedFaces = new Map<
   { fingerprint: string; face: FontFace }
 >();
 const pendingLoads = new Map<string, Promise<void>>();
+/** Increases whenever a handwriting font face is (re)installed; layouts depend on it. */
+export let installedFontsVersion = 0;
 
 export interface FontMetrics {
   unitsPerEm: number;
@@ -436,6 +438,7 @@ export async function loadFont(
       if (previous?.face) document.fonts.delete(previous.face);
       document.fonts.add(loaded);
       installedFaces.set(family, { fingerprint, face: loaded });
+      installedFontsVersion += 1;
     } catch (error) {
       // The editor remains usable with its fallback stack when FontFace is unavailable or rejected.
       console.warn("Scriptly-Schrift konnte nicht geladen werden.", error);

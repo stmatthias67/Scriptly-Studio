@@ -15,7 +15,7 @@ import PaperPreview from "./PaperPreview";
 import { paperLocale as t } from "./locales/paper";
 import { defaultHandwriting, useStudio } from "./store";
 import { loadFontVariants } from "./font-engine";
-import { textBoxOnPaper } from "./render";
+import { elementForGrid, writingGridForPaper } from "./render";
 import { detectSheetLines } from "./sheet-detect";
 import { planLimits } from "./plan";
 import {
@@ -197,16 +197,14 @@ export default function PaperStudio({ templateId }: PaperStudioProps) {
 
   const previewPage = useMemo<StudioPage | undefined>(() => {
     if (!draft) return undefined;
-    const box = textBoxOnPaper(draft.paper, fontId, fontSize);
-    const element = createText(settings, box?.x ?? 60, box?.y ?? 60);
+    const grid = writingGridForPaper(draft.paper, fontSize);
+    const element = {
+      ...createText(settings),
+      ...elementForGrid(grid, fontSize),
+    };
     element.text = previewText;
     element.fontId = fontId;
     element.fontSize = fontSize;
-    if (box) {
-      element.width = box.width;
-      element.height = box.height;
-      element.lineHeight = box.lineHeight;
-    }
     element.paragraphSpacing = 0;
     return { id: "sheet-preview", paper: draft.paper, elements: [element] };
     // fontsReady re-measures the baseline once handwriting fonts are installed.

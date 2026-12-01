@@ -92,6 +92,18 @@ const element = z.object({
   wordSpacing: finite.min(-50).max(200).optional(),
   widthScale: finite.min(30).max(300).optional(),
   slant: finite.min(-45).max(45).optional(),
+  lineSpacing: finite.min(1).max(1000).optional(),
+  firstBaseline: finite.min(-3000).max(5000).optional(),
+  lines: z.number().int().min(1).max(2000).optional(),
+});
+const source = z.object({
+  text: z.string().max(100000),
+  fontId: z.string().max(100),
+  color,
+  fontSize: finite.min(1).max(300),
+  align: z.enum(["left", "center", "right"]),
+  paper,
+  fontStamp: finite.optional(),
 });
 const stamp = finite.min(0);
 const fontSettings = z.object({
@@ -105,7 +117,8 @@ const fontSettings = z.object({
   size: finite.min(30).max(200),
 });
 const stroke = z.object({
-  width: finite.min(0.5).max(40),
+  // Up to 1.5 mm "Dicke" (about 81 drawing units) plus headroom.
+  width: finite.min(0.5).max(120),
   points: z
     .array(
       z.object({
@@ -135,6 +148,7 @@ const schema = z.object({
         createdAt: stamp,
         updatedAt: stamp,
         favorite: z.boolean(),
+        source: source.optional(),
       })
     )
     .max(10000),

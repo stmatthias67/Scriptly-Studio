@@ -146,9 +146,9 @@ function downloadBlob(blob: Blob, name: string) {
 }
 
 /**
- * Exports native GoodNotes notebooks (.goodnotes, one per page) and hands them to
- * GoodNotes. On iPad and iPhone the share sheet offers GoodNotes; elsewhere the
- * .goodnotes files are downloaded. No PDF is produced or passed on in this path.
+ * Exports one native GoodNotes notebook (.goodnotes) with all selected pages and
+ * hands it to GoodNotes. On iPad and iPhone the share sheet offers GoodNotes;
+ * elsewhere the file is downloaded. No PDF is produced or passed on in this path.
  */
 export async function exportGoodnotes(
   document: StudioDocument,

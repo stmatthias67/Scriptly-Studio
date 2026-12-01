@@ -976,3 +976,75 @@
   line-height: 1.5;
   pointer-events: none;
 }
+
+/* Zoomable paper view */
+.editor-canvas-area.zoomed .page-workspace {
+  max-width: none;
+  width: max-content;
+  min-width: 100%;
+}
+.zoom-controls {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  margin: 0 auto 14px;
+  padding: 4px;
+  border: 1px solid var(--editor-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(60, 59, 48, 0.1);
+}
+.zoom-controls .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+.zoom-value {
+  min-width: 62px;
+  height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.zoom-value:hover {
+  background: #e6ece7;
+}
+.editor-canvas-area .page-stage {
+  max-width: none;
+  touch-action: pan-x pan-y;
+}
+.glyph-warning .btn {
+  margin-top: 8px;
+}
+.build-error {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.editor-properties .sf-prompt-card {
+  grid-template-columns: 1fr;
+}
+.editor-properties .sf-prompt-icon {
+  display: none;
+}
+.editor-properties .sf-prompt-card > .btn {
+  grid-column: 1;
+}
+:root[data-theme="dark"] .zoom-controls {
+  background: rgba(37, 44, 40, 0.94);
+}
+/* The top bar already shows the save state; the header copy would cover the title. */
+@media (max-width: 1600px) {
+  .editor-save {
+    display: none;
+  }
+}

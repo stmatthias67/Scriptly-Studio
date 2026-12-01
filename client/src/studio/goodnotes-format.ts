@@ -321,10 +321,76 @@ export interface NotebookPage {
   thumbnailJpeg?: Uint8Array;
 }
 
-/** Builds one native .goodnotes notebook with a single page. */
+/** Re-encodes decoded Protobuf fields (inverse of pb.fields). */
+function encodeFields(fields: ReturnType<typeof pb.fields>): Uint8Array {
+  return concat(
+    fields.map(({ f, wt, v }) => {
+      if (wt === 0) return pb.v(f, v as bigint);
+      if (wt === 2) return pb.bytes(f, v as Uint8Array);
+      return concat([pb.varint(f * 8 + wt), v as Uint8Array]);
+    })
+  );
+}
+
+function withLength(record: Uint8Array): Uint8Array {
+  return concat([pb.varint(record.length), record]);
+}
+
+/** Top-level field number of an event record that carries its payload (>= 2). */
+function eventKind(record: Uint8Array): number {
+  const payload = pb.fields(record).find(field => field.f >= 2 && field.wt === 2);
+  return payload?.f ?? 0;
+}
+
+/** Sets the byte size (field 5) of an attachment event (field 6). */
+function setAttachmentSize(record: Uint8Array, size: number): Uint8Array {
+  return encodeFields(
+    pb.fields(record).map(field => {
+      if (field.f !== 6 || field.wt !== 2) return field;
+      const inner = pb.fields(field.v as Uint8Array).map(entry =>
+        entry.f === 5 && entry.wt === 0 ? { ...entry, v: BigInt(size) } : entry
+      );
+      return { ...field, v: encodeFields(inner) };
+    })
+  );
+}
+
+const ORDER_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/** The shell's page order key; later pages get keys that sort after it. */
+const SHELL_ORDER_KEY = "Fzar2";
+
+/**
+ * Page order key number `index`: the shell key counted up in base 62 with the
+ * same length, so keys sort in page order byte by byte and no Protobuf length
+ * prefix changes.
+ */
+export function pageOrderKey(index: number): string {
+  const digits = Array.from(SHELL_ORDER_KEY, character => ORDER_DIGITS.indexOf(character));
+  let carry = index;
+  for (let position = digits.length - 1; position >= 1 && carry > 0; position -= 1) {
+    const sum = digits[position] + carry;
+    digits[position] = sum % 62;
+    carry = Math.floor(sum / 62);
+  }
+  if (carry > 0) throw new Error("Zu viele Seiten für ein Notizbuch.");
+  return digits.map(digit => ORDER_DIGITS[digit]).join("");
+}
+
+/**
+ * Builds one native .goodnotes notebook with all pages in order.
+ *
+ * The shell describes one page through four event records (PDF attachment,
+ * page, page entry with its order key, note layer), one stroke file and one
+ * entry each in index.notes.pb and index.attachments.pb. Every further page
+ * gets copies of exactly these records with its own fresh IDs (IDs that
+ * belong together keep their shared stem) and the next order key; the
+ * document, its author and the view state stay shared.
+ */
 export async function buildGoodnotesNotebook(
-  page: NotebookPage
+  input: NotebookPage | NotebookPage[]
 ): Promise<Uint8Array> {
+  const pages = Array.isArray(input) ? input : [input];
+  if (!pages.length) throw new Error("Ein Notizbuch braucht mindestens eine Seite.");
   const shell = await JSZip.loadAsync(base64ToBytes(BLANK_NOTEBOOK_BASE64));
   const names = Object.keys(shell.files).filter(name => !shell.files[name].dir);
   const notePath = names.find(name => name.startsWith("notes/"));
@@ -335,30 +401,87 @@ export async function buildGoodnotesNotebook(
   if (!notePath || !paperPath)
     throw new Error("Die GoodNotes-Hülle ist unvollständig.");
 
-  const author = authorOf(
-    await shell.file("index.events.pb")!.async("uint8array")
-  );
-  const existing = await shell.file(notePath)!.async("uint8array");
-  const notes = concat([
-    existing,
-    ...page.strokes.map((stroke, index) =>
-      strokeRecords(stroke, author, 1000 + index, index)
-    ),
+  const eventsBytes = await shell.file("index.events.pb")!.async("uint8array");
+  const author = authorOf(eventsBytes);
+  const records = pb.records(eventsBytes);
+  const byKind = (kind: number) => records.filter(record => eventKind(record) === kind);
+  const [documentEvent] = byKind(30);
+  const [attachmentEvent] = byKind(6);
+  const [pageEvent] = byKind(2);
+  const [entryEvent] = byKind(54);
+  const [viewEvent] = byKind(10);
+  const [layerEvent] = byKind(104);
+  if (!documentEvent || !attachmentEvent || !pageEvent || !entryEvent || !layerEvent)
+    throw new Error("Die GoodNotes-Hülle ist unvollständig.");
+  const documentId = latin1.decode(documentEvent).match(UUID_RE)?.[0];
+  if (!documentId) throw new Error("Die GoodNotes-Hülle ist unvollständig.");
+  if (pages.length > 1 && !latin1.decode(entryEvent).includes(SHELL_ORDER_KEY))
+    throw new Error("Die Seitenreihenfolge der GoodNotes-Hülle ist unbekannt.");
+
+  const notesIndex = await shell.file("index.notes.pb")!.async("uint8array");
+  const attachmentsIndex = await shell.file("index.attachments.pb")!.async("uint8array");
+  const existingNotes = await shell.file(notePath)!.async("uint8array");
+  const blankPaper = await shell.file(paperPath)!.async("uint8array");
+
+  /** IDs for page `index`: page 0 keeps the shell's, others get fresh stems. */
+  const pageRemapper = (index: number) => {
+    if (index === 0) return (text: string) => text;
+    const stems = new Map<string, string>();
+    return (text: string) =>
+      text.replace(UUID_RE, id => {
+        if (KEEP_IDS.has(id) || id === documentId) return id;
+        const stem = id.slice(0, -4);
+        if (!stems.has(stem)) stems.set(stem, newUuid().slice(0, -4));
+        return stems.get(stem) + id.slice(-4);
+      });
+  };
+  const mapBytes = (bytes: Uint8Array, map: (text: string) => string) =>
+    latin1.encode(map(latin1.decode(bytes)));
+
+  const pageEvents: Uint8Array[] = [];
+  const layerEvents: Uint8Array[] = [];
+  const noteIndexParts: Uint8Array[] = [];
+  const attachmentIndexParts: Uint8Array[] = [];
+  const files = new Map<string, Uint8Array>();
+  pages.forEach((page, index) => {
+    const map = pageRemapper(index);
+    const paper = page.paperPdf ?? undefined;
+    const attachmentName = map(paperPath!);
+    const noteName = map(notePath);
+    let attachment = mapBytes(attachmentEvent, map);
+    if (paper) attachment = setAttachmentSize(attachment, paper.length);
+    let entry = mapBytes(entryEvent, map);
+    if (index > 0)
+      entry = latin1.encode(
+        latin1.decode(entry).replace(SHELL_ORDER_KEY, pageOrderKey(index))
+      );
+    pageEvents.push(withLength(attachment), withLength(mapBytes(pageEvent, map)), withLength(entry));
+    layerEvents.push(withLength(mapBytes(layerEvent, map)));
+    noteIndexParts.push(mapBytes(notesIndex, map));
+    attachmentIndexParts.push(mapBytes(attachmentsIndex, map));
+    files.set(
+      noteName,
+      concat([
+        existingNotes,
+        ...page.strokes.map((stroke, order) =>
+          strokeRecords(stroke, author, 1000 + order, order)
+        ),
+      ])
+    );
+    files.set(attachmentName, paper ?? blankPaper);
+  });
+  const events = concat([
+    withLength(documentEvent),
+    ...pageEvents,
+    ...(viewEvent ? [withLength(viewEvent)] : []),
+    ...layerEvents,
   ]);
+
   const remap = makeRemapper();
   const out = new JSZip();
-  for (const name of names) {
-    let data: Uint8Array;
-    if (name === notePath) data = notes;
-    else if (name === paperPath && page.paperPdf) data = page.paperPdf;
-    else if (name === "thumbnail.jpg" && page.thumbnailJpeg)
-      data = page.thumbnailJpeg;
-    else data = await shell.file(name)!.async("uint8array");
-    if (
-      name.endsWith(".pb") ||
-      name.startsWith("notes/") ||
-      name.startsWith("search/")
-    )
+  const add = (name: string, raw: Uint8Array) => {
+    let data = raw;
+    if (name.endsWith(".pb") || name.startsWith("notes/") || name.startsWith("search/"))
       data = latin1.encode(remap(latin1.decode(data)));
     out.file(remap(name), data, {
       compression: "DEFLATE",
@@ -366,6 +489,15 @@ export async function buildGoodnotesNotebook(
       date: new Date(),
       createFolders: false,
     });
+  };
+  for (const name of names) {
+    if (name === notePath || name === paperPath) continue;
+    if (name === "index.events.pb") add(name, events);
+    else if (name === "index.notes.pb") add(name, concat(noteIndexParts));
+    else if (name === "index.attachments.pb") add(name, concat(attachmentIndexParts));
+    else if (name === "thumbnail.jpg" && pages[0].thumbnailJpeg) add(name, pages[0].thumbnailJpeg);
+    else add(name, await shell.file(name)!.async("uint8array"));
   }
+  for (const [name, data] of files) add(name, data);
   return out.generateAsync({ type: "uint8array" });
 }

@@ -61,6 +61,18 @@ async function download(action, name) {
   return target;
 }
 /** Collects `count` downloads triggered by one action, in arrival order. */
+/** Opens the export dialog; missing characters are confirmed with "Trotzdem exportieren". */
+async function openExport() {
+  await page.getByRole("button", { name: "Exportieren", exact: true }).click();
+  const missing = page.getByRole("dialog", {
+    name: "Fehlende Zeichen in deiner Handschrift",
+  });
+  await page.waitForTimeout(300);
+  if (await missing.isVisible())
+    await missing.getByRole("button", { name: "Trotzdem exportieren", exact: true }).click();
+  await expect(page.getByLabel("Format", { exact: true })).toBeVisible();
+}
+
 async function downloads(action, count, prefix) {
   const files = [];
   const done = new Promise((resolve, reject) => {
@@ -212,7 +224,7 @@ try {
     "Dezente Sicherungserinnerung erscheint, sobald eigene Arbeit existiert."
   );
 
-  // 3. Dokument erstellen
+  // 3. Dokument erstellen (mit Hinweis auf fehlende Zeichen)
   await page.goto(`${origin}/dokumente`);
   await page
     .getByRole("button", { name: "Neues Dokument", exact: true })
@@ -224,13 +236,20 @@ try {
     .locator(".composer-text-field textarea")
     .fill("AB BA\nÄpfel, Öl und Grüße.");
   await page.getByRole("button", { name: /Generieren/ }).click();
+  const missingDialog = page.getByRole("dialog", {
+    name: "Fehlende Zeichen in deiner Handschrift",
+  });
+  await expect(missingDialog).toBeVisible();
+  await expect(missingDialog.locator("li").first()).toBeVisible();
+  await missingDialog
+    .getByRole("button", { name: "Trotzdem erstellen", exact: true })
+    .click();
   await expect(page.locator(".studio-editor")).toBeVisible();
   const docUrl = page.url();
-  await expect(page.locator(".canvas-element")).toHaveCount(1);
-  log("Dokument über den Generator erstellt und im Editor geöffnet.");
+  await expect(page.locator(".canvas-element")).toHaveCount(0);
+  log("Dokument über den Generator erstellt (fehlende Zeichen wurden vorher angezeigt).");
 
-  // 4. Text bearbeiten und formatieren
-  await page.locator(".canvas-element").first().click();
+  // 4. Inhalt und Größe bearbeiten
   await page
     .getByLabel("Inhalt", { exact: true })
     .fill("AB AB\nÄpfel, Öl und Grüße.");
@@ -240,130 +259,59 @@ try {
   await expect(page.locator(".glyph-warning")).toContainText("fehlen");
   await page.getByLabel("Größe", { exact: true }).fill("30");
   await page.getByLabel("Größe", { exact: true }).press("Tab");
-  await page.getByRole("button", { name: "Fett", exact: true }).click();
   await saved();
   data = await readData();
   let doc = data.documents.find(d => d.title === "Gedanken auf Papier");
+  expect(doc.source).toMatchObject({ text: "AB AB\nÄpfel, Öl und Grüße.", fontSize: 30 });
   expect(doc.pages[0].elements[0]).toMatchObject({
     text: "AB AB\nÄpfel, Öl und Grüße.",
     fontSize: 30,
-    bold: true,
+    locked: true,
   });
-  log("Text, Größe und Fett gespeichert; fehlende Zeichen werden benannt.");
+  log("Inhalt und Größe gespeichert, Seiten neu aufgebaut; fehlende Zeichen werden benannt.");
 
-  // Undo/Redo inklusive: Fokus ins Textfeld darf Redo nicht löschen
-  await page
-    .getByRole("button", { name: "Element duplizieren", exact: true })
-    .click();
-  await expect(page.locator(".canvas-element")).toHaveCount(2);
+  // Undo/Redo: bloßes Fokussieren löscht Redo nicht
   await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
-  await expect(page.locator(".canvas-element")).toHaveCount(1);
-  await page.locator(".canvas-element").first().click();
+  await saved();
+  expect((await readData()).documents.find(d => d.id === doc.id).source.fontSize).toBe(28);
   await page.getByLabel("Inhalt", { exact: true }).focus();
   await page.getByLabel("Inhalt", { exact: true }).blur();
-  await expect(
-    page.getByRole("button", { name: "Wiederholen", exact: true })
-  ).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Wiederholen", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Wiederholen", exact: true }).click();
-  await expect(page.locator(".canvas-element")).toHaveCount(2);
-  await page
-    .getByRole("button", { name: "Element löschen", exact: true })
-    .click();
-  await expect(page.locator(".canvas-element")).toHaveCount(1);
   await saved();
-  log(
-    "Duplizieren/Löschen mit Undo/Redo; bloßes Fokussieren löscht Redo nicht mehr."
-  );
+  expect((await readData()).documents.find(d => d.id === doc.id).source.fontSize).toBe(30);
+  log("Undo/Redo über den Neuaufbau; Fokussieren löscht Redo nicht.");
 
-  // Verschieben per Maus und Rückgängig (generierte Blöcke sind fixiert)
-  await page.locator(".canvas-element").first().click();
-  await expect(page.locator(".canvas-element").first()).toHaveClass(/locked/);
-  await page
-    .getByRole("button", { name: "Fixierung lösen", exact: true })
-    .click();
-  await saved();
-  const before = (await readData()).documents.find(d => d.id === doc.id)
-    .pages[0].elements[0];
-  const handle = await page.locator(".canvas-element").first().boundingBox();
-  await page.mouse.move(handle.x + 20, handle.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(handle.x + 80, handle.y + 60, { steps: 8 });
-  await page.mouse.up();
-  await saved();
-  const moved = (await readData()).documents.find(d => d.id === doc.id).pages[0]
-    .elements[0];
-  expect(moved.x).toBeGreaterThan(before.x + 5);
-  expect(moved.y).toBeGreaterThan(before.y + 5);
-  expect(moved.text).toBe(before.text);
-  await page.getByRole("button", { name: "Rückgängig", exact: true }).click();
-  await saved();
-  const restored = (await readData()).documents.find(d => d.id === doc.id)
-    .pages[0].elements[0];
-  expect(restored.x).toBeCloseTo(before.x, 5);
-  expect(restored.y).toBeCloseTo(before.y, 5);
-  log("Verschieben ändert nur die Position, Undo stellt sie exakt wieder her.");
-
-  // Überlauf sichtbar und Fortsetzen ohne Textverlust
+  // Langer Text: automatisch mehrere Seiten, Free-Limit greift ohne Textverlust
   const longText = Array.from(
     { length: 70 },
     (_, index) => `Satz ${index + 1}  mit\tAbstand und Donaudampfschifffahrt.`
   ).join(" ");
-  await page.locator(".canvas-element").first().click();
   await page.getByLabel("Inhalt", { exact: true }).fill(longText);
-  await page
-    .getByRole("button", { name: "Text übernehmen", exact: true })
-    .click();
-  await expect(page.locator(".overflow-warning")).toContainText(
-    "Zeichen sind auf der Seite nicht sichtbar"
-  );
-  await expect(
-    page.locator(".canvas-element.overflowing .overflow-badge")
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "Auf neuer Seite fortsetzen", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Text übernehmen", exact: true }).click();
   await expect(page.locator(".page-thumb")).toHaveCount(2);
   await saved();
   doc = (await readData()).documents.find(d => d.id === doc.id);
   const parts = doc.pages.map(p => p.elements[0].text);
-  expect(parts.join(" ").replace(/\s+/g, "")).toBe(
-    longText.replace(/\s+/g, "")
-  );
-  expect(longText.startsWith(parts[0])).toBe(true);
-  expect(longText.endsWith(parts[1])).toBe(true);
-  log(
-    "Überlauf erkannt und markiert; Fortsetzung auf Seite 2 ohne verlorene oder eingefügte Zeichen."
-  );
+  expect(parts.join(" ").replace(/\s+/g, "")).toBe(longText.replace(/\s+/g, ""));
+  log("Langer Inhalt wird automatisch auf zwei Seiten verteilt, ohne verlorene oder eingefügte Zeichen.");
 
-  // 5. Seiten hinzufügen und umsortieren, Papier wechseln
-  await page
-    .getByRole("button", { name: "Seite hinzufügen", exact: true })
-    .last()
-    .click();
+  // 5. Seite hinzufügen, Papier wechseln (gilt für alle Seiten), Limit
+  await page.getByRole("button", { name: "Seite hinzufügen", exact: true }).last().click();
   await expect(page.locator(".page-thumb")).toHaveCount(3);
   await page
     .locator(".paper-editor-section .sheet-picker-option")
     .filter({ hasText: "Kariert" })
     .click();
-  await page
-    .getByRole("button", { name: "Seite nach oben", exact: true })
-    .nth(2)
-    .click();
   await saved();
   doc = (await readData()).documents.find(d => d.id === doc.id);
   expect(doc.pages).toHaveLength(3);
-  expect(doc.pages[1].elements).toHaveLength(0);
-  expect(doc.pages[1].paper.background).toBe("/papers/kariert.jpg");
-  expect(doc.pages[2].elements[0].text).toBe(parts[1]);
-  await page
-    .getByRole("button", { name: "Seite hinzufügen", exact: true })
-    .last()
-    .click();
+  expect(doc.pages.every(p => p.paper.background === "/papers/kariert.jpg")).toBe(true);
+  expect(doc.pages[2].elements[0].text).toBe("");
+  await page.getByRole("button", { name: "Seite hinzufügen", exact: true }).last().click();
   await expect(page.getByText(/höchstens 3 Seiten/).first()).toBeVisible();
   await expect(page.locator(".page-thumb")).toHaveCount(3);
-  log(
-    "Seite hinzugefügt, Papier gewechselt, umsortiert; Free-Seitenlimit greift weiterhin."
-  );
+  log("Seite hinzugefügt, Papier für alle Seiten gewechselt; Free-Seitenlimit greift weiterhin.");
 
   // 6. Speichern und erneut öffnen
   const geometry = doc.pages.map(p =>
@@ -371,6 +319,7 @@ try {
   );
   await page.reload();
   await expect(page.locator(".page-thumb")).toHaveCount(3);
+  await page.waitForTimeout(1200);
   const reopened = (await readData()).documents.find(d => d.id === doc.id);
   expect(
     reopened.pages.map(p =>
@@ -384,38 +333,34 @@ try {
     path: path.join(root, "editor-desktop.png"),
     fullPage: true,
   });
-  log(
-    "Nach Neuladen identische Seiten, Positionen, Größen und Texte; Vorschau gerendert."
-  );
+  log("Nach Neuladen identische Seiten, Positionen, Größen und Texte; Vorschau gerendert.");
 
-  // 7. GoodNotes-Export nur auf Regressionen prüfen (Implementierung unverändert)
+  // 7. GoodNotes: eine Datei mit allen drei Seiten
   await page.getByRole("button", { name: "Exportieren", exact: true }).click();
-  await expect(page.getByLabel("Format", { exact: true })).toHaveValue(
-    "goodnotes"
-  );
+  const exportMissing = page.getByRole("dialog", {
+    name: "Fehlende Zeichen in deiner Handschrift",
+  });
+  await exportMissing.getByRole("button", { name: "Trotzdem exportieren", exact: true }).click();
+  await expect(page.getByLabel("Format", { exact: true })).toHaveValue("goodnotes");
   await expect(
     page.getByLabel("Format", { exact: true }).locator('option[value="png"]')
   ).toHaveAttribute("disabled", "");
   await page.getByLabel("Dateiname", { exact: true }).fill("Gedanken-Test");
   const notebooks = await downloads(
-    () =>
-      page.getByRole("button", { name: "Export starten", exact: true }).click(),
-    3,
+    () => page.getByRole("button", { name: "Export starten", exact: true }).click(),
+    1,
     "goodnotes"
   );
-  expect(notebooks.map(n => n.name)).toEqual([
-    "Gedanken-Test (Seite 1).goodnotes",
-    "Gedanken-Test (Seite 2).goodnotes",
-    "Gedanken-Test (Seite 3).goodnotes",
-  ]);
-  for (const { target } of notebooks) {
-    const bytes = await fs.readFile(target);
-    expect(bytes.length).toBeGreaterThan(1000);
-    expect(bytes.subarray(0, 2).toString("latin1")).toBe("PK");
-  }
-  log(
-    "GoodNotes: drei .goodnotes-Dateien (ZIP) in richtiger Reihenfolge, keine PDF."
+  expect(notebooks.map(n => n.name)).toEqual(["Gedanken-Test.goodnotes"]);
+  const notebookBytes = await fs.readFile(notebooks[0].target);
+  expect(notebookBytes.subarray(0, 2).toString("latin1")).toBe("PK");
+  const zipCheck = spawnSync(
+    "python3",
+    ["-I", "-c", "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);print(len([n for n in z.namelist() if n.startswith('notes/')]))", notebooks[0].target],
+    { encoding: "utf8" }
   );
+  expect(zipCheck.stdout.trim()).toBe("3");
+  log("GoodNotes: eine .goodnotes-Datei (ZIP) mit allen drei Seiten, keine PDF.");
 
   // 8. Test-Kauf vollständig
   await page.goto(`${origin}/abo`);
@@ -468,7 +413,7 @@ try {
 
   // 9. PNG/JPEG
   await page.goto(docUrl);
-  await page.getByRole("button", { name: "Exportieren", exact: true }).click();
+  await openExport();
   await page.getByLabel("Format", { exact: true }).selectOption("png");
   await page.getByLabel("Auflösung", { exact: true }).selectOption("300");
   const pngs = await downloads(
@@ -488,7 +433,7 @@ try {
       width: 2480,
       height: 3508,
     });
-  await page.getByRole("button", { name: "Exportieren", exact: true }).click();
+  await openExport();
   await page.getByLabel("Format", { exact: true }).selectOption("jpeg");
   await page.getByLabel("Auflösung", { exact: true }).selectOption("150");
   await page.getByText("Aktuelle Seite (1)", { exact: true }).click();
