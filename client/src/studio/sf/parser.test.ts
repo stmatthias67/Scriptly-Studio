@@ -174,10 +174,11 @@ describe("function terms", () => {
 describe("KI-Prompt", () => {
   it("contains an example that parses without any problem", async () => {
     const { SF_AI_PROMPT } = await import("./prompt");
-    const start = SF_AI_PROMPT.lastIndexOf("[[SF:DOC version=");
-    const end = SF_AI_PROMPT.lastIndexOf("[[/SF:DOC]]") + "[[/SF:DOC]]".length;
-    const example = parseSf(SF_AI_PROMPT.slice(start, end));
-    expect(example.diagnostics).toEqual([]);
+    const exampleStart = SF_AI_PROMPT.indexOf("BEISPIEL EINER VOLLSTÄNDIGEN ANTWORT");
+    const exampleEnd = SF_AI_PROMPT.indexOf("PRÜFE VOR JEDEM SENDEN");
+    // The example is pasted the way a chat app's copy button delivers it: with the fence.
+    const example = parseSf(SF_AI_PROMPT.slice(exampleStart, exampleEnd));
+    expect(example.diagnostics.filter(item => item.severity !== "info")).toEqual([]);
     expect(example.blocks.map(block => block.t)).toEqual(["h", "p", "eq", "task", "space"]);
     // Every syntax line of the prompt is valid on its own.
     for (const line of SF_AI_PROMPT.split("\n").filter(line => line.startsWith("[[SF:") && !line.includes("…"))) {

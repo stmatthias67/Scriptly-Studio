@@ -2294,3 +2294,10 @@ select {
   justify-content: flex-end;
   gap: 8px;
 }
+
+.sf-repairs {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.45;
+}

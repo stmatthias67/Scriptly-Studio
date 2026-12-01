@@ -58,6 +58,8 @@ export interface LayoutEnv {
   variantFor(ch: string, occurrence: number): number;
   /** Average pen width of the handwriting in em. */
   penEm: number;
+  /** True if the handwriting has drawn this character (used for Σ, Π, ∫). */
+  hasGlyph?(ch: string): boolean;
 }
 
 export interface WritingGrid {
@@ -311,7 +313,7 @@ class Engine {
       }
       case "sup":
       case "sub": {
-        const inner = Math.max(this.env.fontSize * 0.45, size * 0.62);
+        const inner = Math.max(this.env.fontSize * 0.5, size * 0.7);
         const content = this.hbox(node.c, inner, style);
         const shift = node.t === "sup" ? -size * 0.42 : size * 0.2;
         return {
@@ -334,7 +336,17 @@ class Engine {
         const left = cx - sw / 2;
         const right = cx + sw / 2;
         const items: DrawItem[] = [];
-        if (node.op === "sum")
+        const ownSign = node.op === "sum" ? "Σ" : node.op === "prod" ? "Π" : "∫";
+        if (this.env.hasGlyph?.(ownSign)) {
+          // The handwriting's own sign, enlarged and centred on the math axis.
+          const signSize = size * 1.5;
+          const { item, advance } = this.glyph(ownSign, 0, 0, signSize, style);
+          if (item.k === "glyph") {
+            item.x = cx - advance / 2;
+            item.y = bottom - h * 0.04;
+          }
+          items.push(item);
+        } else if (node.op === "sum")
           items.push({
             k: "poly",
             pts: [right, top + h * 0.08, right, top, left, top, cx - sw * 0.05, (top + bottom) / 2, left, bottom, right, bottom, right, bottom - h * 0.08],
@@ -894,7 +906,8 @@ class Engine {
       for (let value = Math.ceil(yMin / block.step[1]) * block.step[1]; value <= yMax + 1e-9; value += block.step[1])
         items.push({ k: "line", x1: X(xMin), y1: Y(value), x2: X(xMax), y2: Y(value), w: pen * 0.35, color: faint, faint: true });
     }
-    const labelSize = Math.max(size * 0.45, Math.min(size * 0.6, unit * 0.7));
+    // Tick numbers stay small enough that every unit can be labelled.
+    const labelSize = Math.max(size * 0.36, Math.min(size * 0.5, unit * 0.52));
     const arrow = size * 0.22;
     if (yMin <= 0 && yMax >= 0) {
       const y0 = Y(0);
@@ -914,7 +927,7 @@ class Engine {
     }
     const yAxis = xMin <= 0 && xMax >= 0 ? X(0) : X(xMin);
     const xAxis = yMin <= 0 && yMax >= 0 ? Y(0) : Y(yMin);
-    const labelEvery = (step: number) => Math.max(1, Math.ceil((labelSize * 1.6) / (unit * step)));
+    const labelEvery = (step: number) => Math.max(1, Math.ceil((labelSize * 1.05) / (unit * step)));
     const xEvery = labelEvery(block.step[0]);
     let counter = 0;
     for (let value = Math.ceil(xMin / block.step[0]) * block.step[0]; value <= xMax + 1e-9; value += block.step[0], counter += 1) {
@@ -963,8 +976,16 @@ class Engine {
       return out;
     }
     if (item.t === "seg") {
+      let [ax, ay] = item.a;
+      let [bx, by] = item.b;
+      if (item.extend) {
+        // A straight line: clip the infinite line through a and b to the frame.
+        const clipped = clipLine(item.a, item.b, block.x, block.y);
+        if (!clipped) return [];
+        [[ax, ay], [bx, by]] = clipped;
+      }
       const out: DrawItem[] = [
-        { k: "line", x1: X(item.a[0]), y1: Y(item.a[1]), x2: X(item.b[0]), y2: Y(item.b[1]), w: pen * 1.1, color },
+        { k: "line", x1: X(ax), y1: Y(ay), x2: X(bx), y2: Y(by), w: pen * 1.1, color },
       ];
       if (item.arrow) {
         const angle = Math.atan2(Y(item.b[1]) - Y(item.a[1]), X(item.b[0]) - X(item.a[0]));
@@ -980,8 +1001,11 @@ class Engine {
           color,
         });
       }
-      if (item.label)
-        out.push(...this.label(item.label, (X(item.a[0]) + X(item.b[0])) / 2 + labelSize * 0.3, (Y(item.a[1]) + Y(item.b[1])) / 2 - labelSize * 0.3, labelSize, "left", item.color));
+      if (item.label) {
+        // Lines are labelled near their end, segments in the middle.
+        const t = item.extend ? 0.85 : 0.5;
+        out.push(...this.label(item.label, X(ax + (bx - ax) * t) + labelSize * 0.3, Y(ay + (by - ay) * t) - labelSize * 0.35, labelSize, "left", item.color));
+      }
       return out;
     }
     let f: (x: number) => number;
@@ -1032,6 +1056,40 @@ class Engine {
 
   /** Largest height a single row may take (set by the paginator). */
   maxHeight = Number.POSITIVE_INFINITY;
+}
+
+/** The part of the infinite line through a and b inside the rectangle (Liang–Barsky). */
+function clipLine(
+  a: [number, number],
+  b: [number, number],
+  xr: [number, number],
+  yr: [number, number]
+): [[number, number], [number, number]] | null {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  if (Math.abs(dx) < 1e-12 && Math.abs(dy) < 1e-12) return null;
+  let low = -Infinity;
+  let high = Infinity;
+  const edges: Array<[number, number]> = [
+    [-dx, a[0] - xr[0]],
+    [dx, xr[1] - a[0]],
+    [-dy, a[1] - yr[0]],
+    [dy, yr[1] - a[1]],
+  ];
+  for (const [p, q] of edges) {
+    if (Math.abs(p) < 1e-12) {
+      if (q < 0) return null;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) low = Math.max(low, t);
+    else high = Math.min(high, t);
+  }
+  if (low > high) return null;
+  return [
+    [a[0] + low * dx, a[1] + low * dy],
+    [a[0] + high * dx, a[1] + high * dy],
+  ];
 }
 
 function formatNumber(value: number): string {

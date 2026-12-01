@@ -25,6 +25,8 @@ import type {
 } from "./ast";
 import { compileFunction } from "./expr";
 import { SF_SYMBOLS } from "./symbols";
+import { convertMathSpans, mathToInlines } from "./latex";
+import { normalizeAiText } from "./normalize";
 
 const MAX_DEPTH = 40;
 const MAX_TAG_LENGTH = 600;
@@ -34,7 +36,7 @@ interface Position {
 }
 
 type Token =
-  | ({ k: "text"; v: string } & Position)
+  | ({ k: "text"; v: string; raw?: boolean } & Position)
   | ({
       k: "open";
       name: string;
@@ -53,7 +55,7 @@ interface ElementNode {
   raw: string;
   closed: boolean;
 }
-type TreeNode = ElementNode | ({ k: "text"; v: string } & Position);
+type TreeNode = ElementNode | ({ k: "text"; v: string; raw?: boolean } & Position);
 
 /** Canonical tag names and the aliases AI systems tend to use. */
 const ALIASES: Record<string, string> = {
@@ -87,6 +89,26 @@ const ALIASES: Record<string, string> = {
   NEWLINE: "BR",
   LINEBREAK: "BR",
   HEADING: "H",
+  H4: "H3",
+  H5: "H3",
+  H6: "H3",
+  HEADLINE: "H1",
+  SUBTITLE: "H2",
+  EXPONENT: "SUP",
+  HOCH: "SUP",
+  TIEF: "SUB",
+  NUMBERED: "NUMLIST",
+  NUMBEREDLIST: "NUMLIST",
+  BULLETLIST: "LIST",
+  BULLET: "ITEM",
+  PARA: "P",
+  FORMULAS: "EQ",
+  KOORDINATEN: "COORD",
+  PUNKT: "POINT",
+  GRAPH_FUNCTION: "PLOT",
+  STRAIGHT: "LINE",
+  GERADE: "LINE",
+  CHECK: "CHECKBOX",
   TITLE: "H1",
   PARAGRAPH: "P",
   OL: "NUMLIST",
@@ -114,7 +136,6 @@ const ALIASES: Record<string, string> = {
   GRAPH: "COORD",
   KOORDINATENSYSTEM: "COORD",
   FUNCTION: "PLOT",
-  LINE: "SEGMENT",
   STRECKE: "SEGMENT",
   HR: "RULE",
   PAGE_BREAK: "PAGEBREAK",
@@ -126,6 +147,7 @@ const ALIASES: Record<string, string> = {
 };
 
 const VOID = new Set([
+  "LINE",
   "BR",
   "PAGEBREAK",
   "SPACE",
@@ -141,6 +163,7 @@ const VOID = new Set([
 ]);
 
 /** Elements whose content may be omitted; left unclosed they are treated as empty. */
+const COORD_ITEMS = new Set(["PLOT", "POINT", "SEGMENT", "LINE"]);
 const OPTIONAL_CONTENT = new Set(["COORD", "FRAC", "POW", "SUM", "PROD", "INT", "ROOT"]);
 
 const STYLE_TAGS: Record<string, StyleKind> = {
@@ -203,6 +226,7 @@ const BLOCK_TAGS = new Set([
   "PLOT",
   "POINT",
   "SEGMENT",
+  "LINE",
   "SPACE",
   "RULE",
   "PAGEBREAK",
@@ -428,6 +452,7 @@ function tokenize(source: string, diagnostics: Diagnostics): Token[] {
         k: "text",
         v: source.slice(end + 2, stop),
         offset: end + 2,
+        raw: true,
       });
       index = closeTag < 0 ? source.length : closeTag + "[[/SF:LIT]]".length;
       continue;
@@ -477,10 +502,28 @@ function buildTree(tokens: Token[], diagnostics: Diagnostics): ElementNode {
   const autoClose = (element: ElementNode, reason: "end" | "parent") => {
     stack.pop();
     if (OPTIONAL_CONTENT.has(element.name)) {
-      // Treat it as empty: its supposed content belongs to the parent.
+      // Treat it as empty: its supposed content belongs to the parent. A
+      // coordinate system keeps its points, graphs and lines, though.
       const parent = top();
-      parent.children.push(...element.children);
-      element.children = [];
+      const keep = element.name === "COORD" ? COORD_ITEMS : new Set<string>();
+      const leaving = element.children.filter(child => !(child.k === "el" && keep.has(child.name)));
+      element.children = element.children.filter(child => child.k === "el" && keep.has(child.name));
+      parent.children.push(...leaving);
+      // Neighbouring text pieces become one again, so line breaks stay intact.
+      parent.children = parent.children.reduce<TreeNode[]>((out, child) => {
+        const last = out[out.length - 1];
+        if (child.k === "text" && last?.k === "text" && !child.raw && !last.raw)
+          out[out.length - 1] = { ...last, v: last.v + child.v };
+        else out.push(child);
+        return out;
+      }, []);
+      if (element.name === "COORD") {
+        // The line breaks after the drawing's own tags are not empty lines.
+        const at = parent.children.indexOf(element);
+        const next = parent.children[at + 1];
+        if (next?.k === "text")
+          parent.children[at + 1] = { ...next, v: next.v.replace(/^[^\S\n]*\n(?:[^\S\n]*\n)*/, "\n") };
+      }
       return;
     }
     diagnostics.add(
@@ -494,7 +537,7 @@ function buildTree(tokens: Token[], diagnostics: Diagnostics): ElementNode {
 
   for (const token of tokens) {
     if (token.k === "text") {
-      top().children.push({ k: "text", v: token.v, offset: token.offset });
+      top().children.push({ k: "text", v: token.v, offset: token.offset, raw: token.raw });
       continue;
     }
     if (token.k === "open") {
@@ -570,18 +613,27 @@ function number(
   return Math.max(min, Math.min(max, parsed));
 }
 
+/** A number written by people or AIs: unicode minus, decimal comma. */
+function numeric(value: string): number {
+  return Number(value.trim().replace(/[−–—]/g, "-").replace(",", "."));
+}
+
+const NUMBER = String.raw`[−–—-]?\d+(?:[.,]\d+)?`;
+
 function range(
   value: string | undefined,
   fallback: [number, number]
 ): [number, number] | null {
   if (!value) return fallback;
-  const match =
-    /^\s*([−–-]?\d+(?:[.]\d+)?)\s*(?:\.\.|,|;|bis|to|…)\s*([−–-]?\d+(?:[.]\d+)?)\s*$/.exec(
-      value
-    );
-  if (!match) return null;
-  const a = Number(match[1].replace(/[−–]/, "-"));
-  const b = Number(match[2].replace(/[−–]/, "-"));
+  const inner = value.trim().replace(/^[[(]\s*|\s*[\])]$/g, "");
+  const separated =
+    new RegExp(`^(${NUMBER})\\s*(?:\\.\\.\\.?|…|;|:|\\bbis\\b|\\bto\\b|\\|)\\s*(${NUMBER})$`, "i").exec(inner) ??
+    // "a, b" only when commas are not decimal commas ("-5, 5" or "-5,5" with integers)
+    new RegExp(`^([−–—-]?\\d+(?:\\.\\d+)?)\\s*,\\s*([−–—-]?\\d+(?:\\.\\d+)?)$`).exec(inner) ??
+    new RegExp(`^(${NUMBER})\\s+(${NUMBER})$`).exec(inner);
+  if (!separated) return null;
+  const a = numeric(separated[1]);
+  const b = numeric(separated[2]);
   if (!Number.isFinite(a) || !Number.isFinite(b) || a === b) return null;
   return [
     Math.max(-1000, Math.min(a, b)),
@@ -589,16 +641,17 @@ function range(
   ];
 }
 
+/** A point "x,y", "(x|y)", "x;y" or "x y"; decimal commas when separated by | or ;. */
 function pair(value: string | undefined): [number, number] | null {
   if (!value) return null;
-  const match = /^\s*\(?\s*([−–-]?\d+(?:\.\d+)?)\s*[,;|]\s*([−–-]?\d+(?:\.\d+)?)\s*\)?\s*$/.exec(
-    value
-  );
+  const inner = value.trim().replace(/^[A-Za-z]?\s*[[(]\s*|\s*[\])]$/g, "");
+  const match =
+    new RegExp(`^(${NUMBER})\\s*[|;]\\s*(${NUMBER})$`).exec(inner) ??
+    new RegExp(`^([−–—-]?\\d+(?:\\.\\d+)?)\\s*,\\s*([−–—-]?\\d+(?:\\.\\d+)?)$`).exec(inner) ??
+    new RegExp(`^(${NUMBER})\\s+(${NUMBER})$`).exec(inner);
   if (!match) return null;
-  return [
-    Number(match[1].replace(/[−–]/, "-")),
-    Number(match[2].replace(/[−–]/, "-")),
-  ];
+  const point: [number, number] = [numeric(match[1]), numeric(match[2])];
+  return point.every(Number.isFinite) ? point : null;
 }
 
 function alignOf(value: string | undefined): Align | undefined {
@@ -617,7 +670,18 @@ function yes(value: string | undefined, fallback: boolean): boolean {
 }
 
 class Converter {
+  /** Inside [[SF:EQ]] or [[SF:MATH]]: ^, _ and LaTeX commands are math. */
+  private mathDepth = 0;
   constructor(private diagnostics: Diagnostics) {}
+
+  private inMath<T>(work: () => T): T {
+    this.mathDepth += 1;
+    try {
+      return work();
+    } finally {
+      this.mathDepth -= 1;
+    }
+  }
 
   private warn(message: string, offset: number) {
     this.diagnostics.add("warning", message, offset);
@@ -633,8 +697,28 @@ class Converter {
     return value ? this.textInline(value) : [];
   }
 
-  /** Text with newlines as line breaks. */
-  private textInline(value: string): Inline[] {
+  /** Text with newlines as line breaks; math in math contexts and $…$ spans. */
+  private textInline(value: string, raw = false): Inline[] {
+    if (!raw) {
+      const math = this.mathDepth > 0 ? mathToInlines(value) : convertMathSpans(value);
+      if (math) return this.splitBreaks(math);
+    }
+    return this.splitBreaks([{ t: "text", v: value }]);
+  }
+
+  private splitBreaks(nodes: Inline[]): Inline[] {
+    const out: Inline[] = [];
+    for (const node of nodes) {
+      if (node.t !== "text") {
+        out.push(node);
+        continue;
+      }
+      out.push(...this.breakText(node.v));
+    }
+    return out;
+  }
+
+  private breakText(value: string): Inline[] {
     const out: Inline[] = [];
     value.split("\n").forEach((part, index) => {
       if (index > 0) out.push({ t: "br" });
@@ -648,7 +732,7 @@ class Converter {
   inlines(nodes: TreeNode[]): Inline[] {
     const out: Inline[] = [];
     for (const node of nodes) {
-      if (node.k === "text") out.push(...this.textInline(node.v));
+      if (node.k === "text") out.push(...this.textInline(node.v, node.raw));
       else out.push(...this.inlineElement(node));
     }
     return out;
@@ -681,7 +765,7 @@ class Converter {
     }
     switch (name) {
       case "MATH":
-        return this.inlines(element.children);
+        return this.inMath(() => this.inlines(element.children));
       case "BR":
         return [{ t: "br" }];
       case "CHECKBOX":
@@ -846,7 +930,7 @@ class Converter {
           else if (!value.trim()) value = "";
           skipNewline = false;
         }
-        buffer.push(...this.textInline(value));
+        buffer.push(...this.textInline(value, node.raw));
         continue;
       }
       if (!BLOCK_TAGS.has(node.name) || node.name === "ROW" || node.name === "CELL") {
@@ -928,7 +1012,7 @@ class Converter {
       case "EQ": {
         const own = alignOf(attrs.align) ?? "center";
         const lines: Inline[][] = [[]];
-        for (const node of this.trimBreaks(this.inlines(element.children))) {
+        for (const node of this.trimBreaks(this.inMath(() => this.inlines(element.children)))) {
           if (node.t === "br") lines.push([]);
           else lines[lines.length - 1].push(node);
         }
@@ -955,6 +1039,7 @@ class Converter {
       case "PLOT":
       case "POINT":
       case "SEGMENT":
+      case "LINE":
         this.warn(
           `[[SF:${name}]] gehört in ein Koordinatensystem [[SF:COORD]].`,
           element.offset
@@ -1097,6 +1182,7 @@ class Converter {
 
   private coord(element: ElementNode): Block[] {
     const { attrs } = element;
+    const after: TreeNode[] = [];
     const both = attrs.value ? range(attrs.value, [-5, 5]) : undefined;
     const x = range(attrs.x ?? attrs.xrange, both ?? [-5, 5]);
     const y = range(attrs.y ?? attrs.yrange, both ?? [-5, 5]);
@@ -1117,11 +1203,13 @@ class Converter {
     const items: CoordItem[] = [];
     for (const child of element.children) {
       if (child.k === "text") {
-        if (child.v.trim())
+        if (child.v.trim()) {
           this.warn(
-            "Text im Koordinatensystem wird ignoriert; Beschriftungen gehören in label=\"…\".",
+            "Text im Koordinatensystem steht jetzt unter der Zeichnung; Beschriftungen gehören in label=\"…\".",
             child.offset
           );
+          after.push(child);
+        }
         continue;
       }
       const a = child.attrs;
@@ -1147,7 +1235,14 @@ class Converter {
           );
         }
       } else if (child.name === "POINT") {
-        const at = pair(a.value ?? a.at ?? (a.x !== undefined ? `${a.x},${a.y}` : undefined));
+        const at =
+          a.x !== undefined && a.y !== undefined
+            ? ([numeric(a.x), numeric(a.y)] as [number, number])
+            : pair(a.value ?? a.at ?? a.pos);
+        if (at && !at.every(Number.isFinite)) {
+          this.warn("Punkt: x=… y=… oder at=\"x|y\" angeben.", child.offset);
+          continue;
+        }
         if (!at) {
           this.warn("Punkt: x=… y=… oder at=\"x,y\" angeben.", child.offset);
           continue;
@@ -1159,17 +1254,22 @@ class Converter {
           ...(a.label ? { label: a.label.slice(0, 12) } : {}),
           ...(color ? { color } : {}),
         });
-      } else if (child.name === "SEGMENT") {
-        const from = pair(a.from ?? a.a);
-        const to = pair(a.to ?? a.b);
+      } else if (child.name === "SEGMENT" || child.name === "LINE") {
+        const through = (a.through ?? a.points ?? "").split(/\s*[;/]\s*|\s+und\s+|\s+and\s+/);
+        const from = pair(a.from ?? a.a ?? a.p1 ?? through[0]);
+        const to = pair(a.to ?? a.b ?? a.p2 ?? through[1]);
         if (!from || !to) {
-          this.warn("Strecke: from=\"x,y\" to=\"x,y\" angeben.", child.offset);
+          this.warn(
+            `${child.name === "LINE" ? "Gerade" : "Strecke"}: from="x|y" to="x|y" angeben.`,
+            child.offset
+          );
           continue;
         }
         items.push({
           t: "seg",
           a: from,
           b: to,
+          ...(child.name === "LINE" ? { extend: true } : {}),
           ...(a.label ? { label: a.label.slice(0, 12) } : {}),
           ...(yes(a.arrow, false) ? { arrow: true } : {}),
           ...(color ? { color } : {}),
@@ -1182,6 +1282,8 @@ class Converter {
       }
     }
     const height = attrs.height !== undefined ? Math.round(number(attrs.height, 10, 3, 60)) : undefined;
+    if (after[0]?.k === "text") after[0] = { ...after[0], v: after[0].v.replace(/^\s*\n/, "") };
+    const trailing = after.length ? this.blocks(after) : [];
     return [
       {
         t: "coord",
@@ -1192,6 +1294,7 @@ class Converter {
         ...(height ? { height } : {}),
         items,
       },
+      ...trailing,
     ];
   }
 }
@@ -1206,14 +1309,16 @@ export function looksLikeSf(text: string): boolean {
  * breaks, exactly like before SF existed.
  */
 export function parseSf(source: string): SfDocument {
-  const text = source.replace(/\r\n?/g, "\n");
+  const normalized = normalizeAiText(source);
+  const text = normalized.text;
   const diagnostics = new Diagnostics(text);
+  for (const note of normalized.notes) diagnostics.add("info", note, 0);
   const isSf = looksLikeSf(text);
   if (!isSf) {
     const c = new Converter(diagnostics).inlines([{ k: "text", v: text, offset: 0 }]);
     return {
       blocks: c.length ? [{ t: "p", c }] : [],
-      diagnostics: [],
+      diagnostics: diagnostics.list,
       isSf: false,
     };
   }
@@ -1242,7 +1347,7 @@ export function parseSf(source: string): SfDocument {
   if (version && !/^1(\.\d+)?$/.test(version.trim()))
     diagnostics.add(
       "warning",
-      `SF-Version ${version} ist neuer als die unterstützte Version 1.0; unbekannte Teile werden als Text gezeigt.`,
+      `SF-Version ${version} ist neuer als die unterstützten Versionen 1.x; unbekannte Teile werden als Text gezeigt.`,
       docs[0]?.offset ?? 0
     );
   // Surrounding code fences from chat answers.
