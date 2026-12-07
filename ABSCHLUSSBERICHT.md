@@ -1,5 +1,15 @@
 # Scriptly Studio – Abschlussberichte
 
+> **Änderungsprotokoll, neueste Runde zuerst.** Jede Runde beschreibt den Stand zu ihrem Zeitpunkt; spätere Runden können frühere Aussagen überholen (z. B. „eine `.goodnotes`-Datei pro Seite“ in Runde 1–2, seit Runde 3 eine Datei für alle Seiten; Testzahlen 44 → 74 → 92, aktuell 94). Den aktuellen Funktionsstand beschreiben [`README.md`](README.md) und [`TODO.md`](TODO.md).
+
+| Runde | Datum | Thema | Wichtigste Dateien |
+| --- | --- | --- | --- |
+| 5 | 01.12.2026 | Echte ChatGPT-Antwort wird erkannt, Formelabstände | `sf/normalize.ts`, `sf/parser.ts`, `sf/layout.ts`, `sf/fixtures/` |
+| 4 | 01.12.2026 | Scriptly Format robust gegen echte KI-Antworten (SF 1.1), LaTeX | `sf/normalize.ts`, `sf/latex.ts`, `sf/prompt.ts`, `tests/real-font-workflow.mjs` |
+| 3 | 30.11.2026 | Scriptly Format, GoodNotes in einer Datei, fester Text, Zoom, „Dicke“ | `sf/*`, `document-builder.ts`, `Editor.tsx`, `goodnotes-*.ts` |
+| 2 | 30.11.2026 | Mehrseitiger Text, Sonderzeichen im GoodNotes-Export | `render.ts`, `goodnotes-export.ts` |
+| 1 | 29.11.2026 | Qualitätsrunde nach dem Testbericht: Speicherung, Sicherung, Export | `store.tsx`, `storage.ts`, `backup.ts`, `ExportDialog.tsx` |
+
 ## Runde 5 (01.12.2026): Echte ChatGPT-Antwort des Nutzers
 
 Die vom Nutzer kopierte ChatGPT-Antwort wurde überhaupt nicht als Scriptly Format erkannt; die ganze Syntax wäre sichtbar auf dem Blatt gelandet.
