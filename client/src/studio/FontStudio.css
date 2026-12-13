@@ -1046,3 +1046,42 @@ html[data-theme="dark"] .character-cell.complete:not(.selected) {
 .font-missing-banner small {
   color: #7a6430;
 }
+
+.font-add-character {
+  border-top: 1px solid var(--font-line);
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.font-add-character p {
+  color: var(--font-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.font-add-character label {
+  display: grid;
+  gap: 5px;
+}
+
+.font-add-character label > span {
+  color: var(--font-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.font-add-character input {
+  background: var(--font-paper);
+  border: 1px solid var(--font-line);
+  border-radius: 9px;
+  color: var(--font-ink);
+  font: inherit;
+  padding: 8px 10px;
+}
+
+.font-add-character button {
+  justify-self: start;
+}

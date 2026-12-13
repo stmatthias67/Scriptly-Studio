@@ -5,6 +5,7 @@ Technischer Überblick über `client/src/studio/` – wo welche Logik liegt, wie
 ## Grundprinzipien
 
 - **Local-first, kein Backend.** Die App ist eine statische Single-Page-App. Alles liegt im Browser (IndexedDB + localStorage). `server/`, `shared/` und `drizzle/` werden nicht verwendet.
+- **Handschrift = Striche.** Eigene Handschrift wird überall (Canvas-Vorschau, PNG/JPEG, GoodNotes, Schriftprobe) aus den gespeicherten Strichen gezeichnet und aus ihnen vermessen, nie über die erzeugte OTF-Datei.
 - **Ein Renderer für alles.** Vorschau, PNG/JPEG und GoodNotes nutzen dieselbe Anzeigeliste aus `text-render.ts` und denselben Seitenrenderer `renderPage` in `render.ts`. Was in der Vorschau zu sehen ist, wird auch exportiert.
 - **Dokumente entstehen aus ihrem Inhalt.** Ein Dokument speichert seine Quelle (`document.source`); die Seiten werden daraus gebaut. Es gibt keine frei positionierten Elemente mehr.
 - **Deutsche Oberfläche, englischer Code.** Alle sichtbaren Texte liegen in `locales/*.ts`; Bezeichner und Code-Kommentare sind englisch.
@@ -79,8 +80,8 @@ Sicherungsdateien (`backup.ts`) enthalten nur `StudioData` (keine Einstellungen)
 - **`App.tsx`** (eine Ebene höher) – Shell mit Seitenleiste, Kopfzeile, Speicherstatus, Routen; alle großen Seiten werden per `lazy()` nachgeladen.
 - **`Dashboard.tsx`** – Übersicht und Hilfe-Fenster (`HelpModal`). **`Documents.tsx`** – Dokumentliste und `DocumentCard`.
 - **`DocumentComposer.tsx`** – Generator „Neues Dokument“ mit `CopyPromptCard`/`SfStatus` aus `SfAssist.tsx`.
-- **`Editor.tsx`** – Dokument-Einstellungen, Neuaufbau, Undo/Redo, Seitenübersicht, Zoom (50–400 %), Export-Dialog.
-- **`FontStudio.tsx`** – `FontsPage` (Liste) und Zeichenfläche (`FontWorkspace`) mit Stift, Radierer, Varianten, „Dicke“, Ansichtsgröße, OTF-Download.
+- **`Editor.tsx`** – Dokument-Einstellungen, Neuaufbau, Undo/Redo, Seitenübersicht, Zoom (50–400 %: Knöpfe, Tastatur, Strg/Cmd + Mausrad, Zwei-Finger-Pinch über Touch-Ereignisse, Safari-`gesture*`-Ereignisse; `touch-action: pan-x pan-y` verhindert das Zoomen der ganzen Seite), Export-Dialog.
+- **`FontStudio.tsx`** – `FontsPage` (Liste) und Zeichenfläche (`FontWorkspace`) mit Stift, Radierer, Varianten, „Dicke“, Ansichtsgröße, Gruppe „Weitere Zeichen“ (alle gezeichneten Zeichen außerhalb von `fontCharacterGroups`, `extraFontCharacters`) und Schriftprobe aus `InkLetter`. Einen OTF-Download gibt es nicht.
 - **`PaperStudio.tsx`** – Papier-Studio (Upload, Rastererkennung, Feinjustierung) und `TemplatesPage`.
 - **`Settings.tsx`**, **`Subscription.tsx`** – Einstellungen inkl. Sicherung; Abo-Demo mit Test-Checkout.
 
@@ -99,7 +100,7 @@ Sicherungsdateien (`backup.ts`) enthalten nur `StudioData` (keine Einstellungen)
 | `fixtures/` | Echte ChatGPT-Antwort als Regressionstest |
 
 ### Schrift und Zeichen
-- **`font-engine.ts`** – Baut aus Strichen OpenType-Schriften (opentype.js), registriert sie als Browser-Schriften je Variante (`loadFontVariants`), wählt die Variante je Vorkommen (`variantForOccurrence`), liefert Striche für die GoodNotes-Tinte (`glyphInkStrokes`). Schriften haben feste Metriken (`FIXED_FONT_SETTINGS`).
+- **`font-engine.ts`** – Liefert je Zeichen die Striche (`glyphInkStrokes`, zwischengespeichert) und die Laufweite (`glyphAdvanceEm`) – beides nutzen Layout, Vorschau und GoodNotes-Tinte. Wählt die Variante je Vorkommen (`variantForOccurrence`). Baut außerdem OpenType-Schriften (opentype.js) und registriert sie als Browser-Schriften (`loadFontVariants`); diese dienen nur noch als Rückfall für Altdokumente, **gemalt wird die Handschrift nie über die Schriftdatei** (Safari füllt Umrisse mit zurücklaufenden Strichen fehlerhaft). Schriften haben feste Metriken (`FIXED_FONT_SETTINGS`).
 - **`glyph-resolver.ts`** – Rezept je Zeichen: gezeichnet, zusammengesetzt (Umlaute/Akzente, Hoch-/Tiefzahlen, ½ als 1/2, ß als ss, … als ...), Stiftzeichnung (Rechenzeichen, Pfeile, Klammern, einige griechische Großbuchstaben) oder Ersatzschrift (Caveat, dann Systemsymbolschriften). Bereits gezeichnete Zeichen werden nie ersetzt.
 - **`stroke-tools.ts`** – Punktverdichtung und Radierer, der Striche zerschneidet. **`HandwritingSample.tsx`** – Schriftproben direkt aus gespeicherten Strichen.
 
@@ -119,6 +120,7 @@ Sicherungsdateien (`backup.ts`) enthalten nur `StudioData` (keine Einstellungen)
 - Neue sichtbare Texte immer in `locales/` anlegen, nie direkt in Komponenten.
 - Neue Felder im Datenmodell: `types.ts`, Validierung in `backup.ts`, ggf. Reparatur beim Laden in `storage.ts` ergänzen und testen.
 - Tarifgrenzen nur über `planLimits()` abfragen; Funktionen, die nicht existieren, in `plan.ts` mit `soon: true` markieren.
+- Zwischen Zeilen innerhalb und außerhalb eines Kastens oder einer Tabelle hält `gapLines` vollen Abstand, damit die Rahmenlinie nichts überschneidet.
 - Änderungen am Textsatz in `sf/layout.ts` wirken auf Vorschau **und** alle Exporte; `pagination.test.ts`, `sf/layout.test.ts` und `sf/robustness.test.ts` decken das ab.
 - Am GoodNotes-Format nur mit Strukturtests (`goodnotes-format.test.ts`) arbeiten; ein Import in die echte App ist bisher ungeprüft.
 - Vor dem Abschluss: `pnpm check`, `pnpm test`, `pnpm build:static`; bei Oberflächenänderungen die Playwright-Abläufe (siehe README).

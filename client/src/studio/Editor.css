@@ -1048,3 +1048,8 @@
     display: none;
   }
 }
+
+/* Two-finger pinch zooms the paper (handled in Editor.tsx), not the page. */
+.editor-canvas-area:not(.overview) {
+  touch-action: pan-x pan-y;
+}

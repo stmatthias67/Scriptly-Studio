@@ -5,7 +5,6 @@ import { chromium, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import opentype from "opentype.js";
 
 const origin = process.env.SCRIPTLY_URL || "http://localhost:3000";
 const root = path.resolve("artifacts");
@@ -190,33 +189,10 @@ try {
   await expect(page.locator(".font-canvas path.font-stroke")).toHaveCount(2);
   await page.getByRole("button", { name: /^B: / }).click();
   await expect(page.locator(".font-canvas path.font-stroke")).toHaveCount(1);
-  const otfFile = await download(
-    () =>
-      page
-        .getByRole("button", { name: "OTF herunterladen", exact: true })
-        .first()
-        .click(),
-    "test-handschrift.otf"
-  );
-  const otfBytes = await fs.readFile(otfFile);
-  expect(otfBytes.subarray(0, 4).toString("latin1")).toBe("OTTO");
-  const otf = opentype.parse(
-    otfBytes.buffer.slice(
-      otfBytes.byteOffset,
-      otfBytes.byteOffset + otfBytes.length
-    )
-  );
-  expect((otf.names.unicode ?? otf.names).fontFamily.en).toBe(
-    "Meine Testhandschrift"
-  );
-  for (const character of ["A", "B"]) {
-    const glyph = otf.charToGlyph(character);
-    expect(glyph.index).toBeGreaterThan(0);
-    expect(glyph.path.commands.length).toBeGreaterThan(0);
-  }
-  expect(otf.charToGlyph("C").index).toBe(0);
+  // The OTF download was removed: no button may offer it any more.
+  await expect(page.getByRole("button", { name: /OTF/ })).toHaveCount(0);
   log(
-    "Schrift A/B gezeichnet, Undo/Redo, gespeichert, wieder geöffnet; OTF unabhängig geparst (Name, Unicode A/B, C fehlt korrekt)."
+    "Schrift A/B gezeichnet, Undo/Redo, gespeichert, wieder geöffnet; kein OTF-Download mehr angeboten."
   );
   await page.goto(origin);
   await expect(page.locator(".backup-reminder")).toBeVisible();

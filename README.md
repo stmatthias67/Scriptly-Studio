@@ -2,7 +2,7 @@
 
 Deutschsprachiges, lokal speicherndes Papier- und Handschriftatelier im Browser. Man zeichnet die eigene Handschrift, lässt Texte (auch KI-Antworten im **Scriptly Format**) automatisch in dieser Handschrift auf liniertes, kariertes, punktiertes oder eigenes Papier setzen und exportiert das Ergebnis als natives **GoodNotes-Notizbuch** (Tinte bleibt radierbar), PNG oder JPEG.
 
-- **Technik:** React 19, TypeScript 5.9, Vite 7, wouter (Routing), IndexedDB über `idb`, opentype.js (OTF), JSZip und jsPDF (GoodNotes-Archiv und Papieranlage).
+- **Technik:** React 19, TypeScript 5.9, Vite 7, wouter (Routing), IndexedDB über `idb`, opentype.js (interne Browser-Schriften), JSZip und jsPDF (GoodNotes-Archiv und Papieranlage).
 - **Kein Server nötig:** keine Anmeldung, keine Konten, keine Cloud. Alle Daten bleiben im Browser.
 - **Abo:** reine Demo mit simuliertem Test-Checkout, es wird nichts abgebucht.
 - Die mitgelieferte Express/tRPC/Drizzle-Infrastruktur (`server/`, `drizzle/`, `shared/`) wird von der App **nicht** verwendet; sie ist nur eine Grundlage für spätere Serverfunktionen.
@@ -75,7 +75,7 @@ dist/                     Build-Ausgabe (nicht versioniert)
 | Zeichen | `glyph-resolver.ts`, `MissingGlyphsDialog.tsx` | Wie jedes Zeichen geschrieben wird (gezeichnet, zusammengesetzt, Stiftzeichnung, Ersatzschrift); Dialog für fehlende Zeichen |
 | Rendering | `render.ts`, `PaperPreview.tsx` | Ein Canvas-Renderer für Vorschau und Export; auflösungsgerechte Vorschau |
 | Export | `ExportDialog.tsx`, `goodnotes-export.ts`, `goodnotes-format.ts`, `goodnotes-shell.ts` | GoodNotes (ein Notizbuch), PNG, JPEG; Seitenauswahl, dpi |
-| Schrift | `font-engine.ts`, `stroke-tools.ts`, `HandwritingSample.tsx` | OTF-Erzeugung, Radierer/Punktverdichtung, Schriftproben aus Strichen |
+| Schrift | `font-engine.ts`, `stroke-tools.ts`, `HandwritingSample.tsx` | Glyphenbreiten und Striche je Zeichen, interne Browser-Schriften, Radierer/Punktverdichtung, Schriftproben aus Strichen (`HandwritingSample`, `InkLetter`) |
 | Papier | `sheet-detect.ts`, `PaperControls.tsx` | Linienerkennung in hochgeladenen Blättern, Blattauswahl |
 | Scriptly Format | `sf/*.ts`, `SfAssist.tsx` | Parser, Reparatur von KI-Ausgaben, LaTeX, Funktionsterme, KI-Prompt; Statusanzeige im Inhaltsfeld |
 | Abo-Demo | `plan.ts`, `Subscription.tsx` | Tarife, Grenzen (`planLimits`), Test-Checkout |
@@ -104,12 +104,12 @@ Alle Routen lassen sich direkt aufrufen und neu laden (`vercel.json` und `client
 
 ### Handschrift erstellen („Schriften“)
 
-- 125 Zeichen in sieben Gruppen (`locales/fonts.ts`, `fontCharacterGroups`): Groß- und Kleinbuchstaben, Zahlen, Satzzeichen, Deutsch (ä ö ü Ä Ö Ü ß), Symbole (@ & + = / € § #) und Mathe (× ÷ · − ± < > ≤ ≥ ≠ ≈ % ° ² ³ √ π ∞ Δ Σ, griechische Buchstaben, Klammern, |). Fehlen Zeichen für ein Dokument, erscheint zusätzlich die Gruppe „Fehlende Zeichen“.
+- 121 Zeichen in sieben Gruppen (`locales/fonts.ts`, `fontCharacterGroups`): Groß- und Kleinbuchstaben, Zahlen, Satzzeichen, Deutsch (ä ö ü Ä Ö Ü ß), Symbole (@ & + = / € § #) und Mathe (× ÷ · − ± < > ≤ ≥ ≠ ≈ % ° ² ³ √ π ∞ Δ Σ, griechische Buchstaben, Klammern, |). Fehlen Zeichen für ein Dokument, erscheint zusätzlich die Gruppe „Fehlende Zeichen“. Alle gezeichneten Zeichen außerhalb dieser Gruppen (z. B. für ein Dokument ergänzte ✓ oder →) stehen unter „Weitere Zeichen“ und lassen sich dort jederzeit wieder öffnen und ändern; dort kann man auch selbst ein beliebiges Zeichen hinzufügen. Der Fortschritt („x / y fertig“) zählt diese Zeichen mit.
 - Eingabe mit Maus, Finger oder Stift (Pointer-Ereignisse, Stiftdruck verändert die Strichbreite). Werkzeuge: Stift, Radierer (schneidet Striche wie ein echter Radierer), Hilfslinien (Ober-, Mittel-, Grund-, Unterlinie, zwei „Breite“-Linien), Rückgängig/Wiederholen, Ansichtsgröße 50–160 %.
 - „Dicke“ in GoodNotes-Werten: 0,10–1,50 mm in 0,05er-Schritten, Standard 0,35. Umgerechnet bei der Bezugsgröße 28 px (1 Geviert = 7,41 mm, füllt eine 6-mm-Lineatur); bei anderen Schriftgrößen wächst der Stift mit.
 - Striche und Schriftname werden automatisch gespeichert. Varianten je Zeichen: 1 (Free) bzw. bis zu 3 (Pro/Lifetime); in Dokumenten wechseln sich die gezeichneten Varianten ab.
 - Schriften haben keine eigenen Metrik-Einstellungen: Jedes Zeichen wird eng auf seine Tinte zugeschnitten (0,04 Geviert Rand je Seite); gespeicherte Altwerte werden ignoriert.
-- „OTF herunterladen“ erzeugt eine installierbare OpenType-Schrift (geschlossene Konturen, Unicode-Zuordnung). Je Zeichen wird eine Variante geschrieben (die erste, sonst die erste gezeichnete). Kontextvarianten (`calt`) und Ligaturen gibt es nicht.
+- Einen OTF-Download gibt es nicht (entfernt). Die Schriftprobe zeigt die Zeichen direkt aus ihren Strichen.
 
 ### Dokument erstellen („Neues Dokument“)
 
@@ -119,11 +119,12 @@ Der Text wird mit der Grundlinie jeder Zeile genau auf eine Schreiblinie gesetzt
 
 ### Editor
 
+- Die Vorschau malt die Handschrift genau wie der GoodNotes-Export aus den gezeichneten Strichen, nicht über eine Schriftdatei. (Früher zeigte Safari auf dem iPad bei Buchstaben mit zurücklaufendem Strich wie n, m, r Kästchen.)
 - Der Text liegt fest auf dem Papier: kein Verschieben, Skalieren, Drehen oder Positionieren einzelner Elemente.
 - Einstellbar für das ganze Dokument: Inhalt, Schrift, Farbe, Größe, Ausrichtung (links/mittig/rechts) und Papier (gilt für alle Seiten). Nach einer kurzen Tipp-Pause wird das Dokument automatisch neu aufgebaut, „Text übernehmen“ tut es sofort.
 - Fett, Kursiv, Überschriften, Listen, Kästen, Tabellen usw. kommen aus dem Scriptly Format. „Seite hinzufügen“ hängt einen Seitenumbruch an den Inhalt an. Alles ist rückgängig zu machen.
 - „Alle Seiten“ / „Seite bearbeiten“ schaltet zwischen Seitenübersicht und Einzelseite.
-- Zoom 50–400 %: Knöpfe über dem Blatt, Strg/Cmd + Mausrad bzw. Trackpad (der Punkt unter dem Zeiger bleibt stehen), Strg/Cmd + `+`, `−`, `0`. Die Vorschau wird in der tatsächlich sichtbaren Auflösung gezeichnet (CSS-Breite × Geräte-Pixelverhältnis, Viertelschritte, höchstens 16 Mio. Pixel je Seite).
+- Zoom 50–400 % direkt auf dem Blatt: mit zwei Fingern auseinander-/zusammenziehen (Touch, iPad), Trackpad-Geste (auch Safari auf dem Mac), Strg/Cmd + Mausrad; der Punkt zwischen den Fingern bzw. unter dem Zeiger bleibt stehen, zwei Finger verschieben die Ansicht. Zusätzlich Knöpfe über dem Blatt und Strg/Cmd + `+`, `−`, `0`. Die Vorschau wird in der tatsächlich sichtbaren Auflösung gezeichnet (CSS-Breite × Geräte-Pixelverhältnis, Viertelschritte, höchstens 16 Mio. Pixel je Seite).
 - Ältere Dokumente ohne gespeicherten Inhalt werden unverändert angezeigt; beim ersten Bearbeiten wird ihr Text als Inhalt übernommen. Bilder und Formen bleiben auf ihrer Seite, sind aber nicht mehr verschiebbar.
 
 ### Papier-Studio und Vorlagen
@@ -193,9 +194,10 @@ Erst `pnpm dev:static` starten, dann:
 
 | Ablauf | Prüft |
 | --- | --- |
-| `node tests/core-workflow.mjs` | Schrift zeichnen und als OTF prüfen, Dokument über den Generator, Inhalt/Größe ändern, Undo/Redo, automatische Mehrseitigkeit, Seite hinzufügen, Papierwechsel, Seitenlimit, Wiederöffnen, GoodNotes (eine Datei, alle Seiten), Test-Kauf mit allen drei Zahlungsarten, PNG/JPEG-Pixelmaße, Sicherung, Dunkelmodus, mobile Navigation. Schreibt `artifacts/workspace-backup.json`. |
+| `node tests/core-workflow.mjs` | Schrift zeichnen, speichern, wieder öffnen (kein OTF-Knopf), Dokument über den Generator, Inhalt/Größe ändern, Undo/Redo, automatische Mehrseitigkeit, Seite hinzufügen, Papierwechsel, Seitenlimit, Wiederöffnen, GoodNotes (eine Datei, alle Seiten), Test-Kauf mit allen drei Zahlungsarten, PNG/JPEG-Pixelmaße, Sicherung, Dunkelmodus, mobile Navigation. Schreibt `artifacts/workspace-backup.json`. |
 | `node tests/edge-workflow.mjs` | Benötigt die Sicherung aus `core-workflow`. Ungültige/fremde/manipulierte Sicherungen, abgebrochene und bestätigte Wiederherstellung, GoodNotes-Tinte, voller Speicher mit Wiederholung, Exportfehler, zweiter Tab |
 | `node tests/document-workflow.mjs` | Scriptly Format, fehlende Zeichen, Bearbeitung über den Inhalt, Schriftgröße auf Linien, Zoom/Vorschauqualität, GoodNotes mit allen Seiten in einer Datei |
+| `node tests/preview-workflow.mjs` | Vorschau malt die Handschrift aus Strichen (auch zurücklaufende Striche in n/m/r), Kasten mit Abstand, Zwei-Finger-Pinch-Zoom, Gruppe „Weitere Zeichen“, kein OTF-Knopf. Bilder in `artifacts/vorschau/` |
 | `SCRIPTLY_FONT_BACKUP=/pfad/Sicherung.json node tests/real-font-workflow.mjs` | Scriptly Format mit einer echten, eigenen Handschrift aus einer Sicherung (ohne Variable wird der Test übersprungen; die Datei gehört nicht ins Repository) |
 | `node tests/production-check.mjs` | Nach `pnpm build:static`: startet selbst `vite preview` auf Port 5173 und prüft den gebauten Stand |
 

@@ -1,14 +1,26 @@
 # Scriptly Studio – Abschlussberichte
 
-> **Änderungsprotokoll, neueste Runde zuerst.** Jede Runde beschreibt den Stand zu ihrem Zeitpunkt; spätere Runden können frühere Aussagen überholen (z. B. „eine `.goodnotes`-Datei pro Seite“ in Runde 1–2, seit Runde 3 eine Datei für alle Seiten; Testzahlen 44 → 74 → 92, aktuell 94). Den aktuellen Funktionsstand beschreiben [`README.md`](README.md) und [`TODO.md`](TODO.md).
+> **Änderungsprotokoll, neueste Runde zuerst.** Jede Runde beschreibt den Stand zu ihrem Zeitpunkt; spätere Runden können frühere Aussagen überholen (z. B. „eine `.goodnotes`-Datei pro Seite“ in Runde 1–2, seit Runde 3 eine Datei für alle Seiten; Testzahlen 44 → 74 → 92 → 94). Den aktuellen Funktionsstand beschreiben [`README.md`](README.md) und [`TODO.md`](TODO.md).
 
 | Runde | Datum | Thema | Wichtigste Dateien |
 | --- | --- | --- | --- |
+| 6 | 13.12.2026 | Vorschau aus Strichen (Safari-Kästchen), Kasten-Abstand, Pinch-Zoom, „Weitere Zeichen“, OTF-Download entfernt | `text-render.ts`, `font-engine.ts`, `sf/layout.ts`, `Editor.tsx`, `FontStudio.tsx` |
 | 5 | 01.12.2026 | Echte ChatGPT-Antwort wird erkannt, Formelabstände | `sf/normalize.ts`, `sf/parser.ts`, `sf/layout.ts`, `sf/fixtures/` |
 | 4 | 01.12.2026 | Scriptly Format robust gegen echte KI-Antworten (SF 1.1), LaTeX | `sf/normalize.ts`, `sf/latex.ts`, `sf/prompt.ts`, `tests/real-font-workflow.mjs` |
 | 3 | 30.11.2026 | Scriptly Format, GoodNotes in einer Datei, fester Text, Zoom, „Dicke“ | `sf/*`, `document-builder.ts`, `Editor.tsx`, `goodnotes-*.ts` |
 | 2 | 30.11.2026 | Mehrseitiger Text, Sonderzeichen im GoodNotes-Export | `render.ts`, `goodnotes-export.ts` |
 | 1 | 29.11.2026 | Qualitätsrunde nach dem Testbericht: Speicherung, Sicherung, Export | `store.tsx`, `storage.ts`, `backup.ts`, `ExportDialog.tsx` |
+
+## Runde 6 (13.12.2026): Vorschau, Zoom und Zeichenverwaltung
+
+Rückmeldung vom iPad (Safari): Die Vorschau sah „kaputt“ aus, in GoodNotes dagegen gut.
+
+- **Kästchen in n, m, r (Ursache):** Die Vorschau malte die Handschrift mit `fillText` über die erzeugte OTF-Schrift, der GoodNotes-Export dagegen aus den Strichen. Läuft ein Strich auf derselben Linie zurück (typisch für n, m, r), füllt Safari die überlappenden Umrisse der Schrift fehlerhaft. **Lösung:** Vorschau, PNG/JPEG und Schriftprobe malen die Handschrift jetzt aus den Strichen (`glyphInkStrokes`, gleiche Breite wie die GoodNotes-Tinte) und vermessen sie aus den Strichen (`glyphAdvanceEm`) – unabhängig davon, ob eine Schriftdatei geladen ist.
+- **Kasten überlappt die nächste Zeile:** `gapLines` hält zwischen Zeilen innerhalb und außerhalb eines Kastens oder einer Tabelle jetzt vollen Abstand.
+- **Zoomen direkt auf dem Blatt:** Zwei-Finger-Pinch (Touch-Ereignisse, `touch-action: pan-x pan-y`) und die Safari-Trackpad-Geste (`gesture*`); die Stelle zwischen den Fingern bleibt stehen, zwei Finger verschieben.
+- **Ergänzte Zeichen nicht mehr auffindbar („123 von 121“):** Neue Gruppe „Weitere Zeichen“ mit allen gezeichneten Zeichen außerhalb der 121 Standardzeichen, Feld zum Hinzufügen eigener Zeichen; der Fortschritt zählt sie mit.
+- **OTF-Download entfernt** (beide Knöpfe in der Schrift-Ansicht samt Texten).
+- **Tests:** `pnpm check`, `pnpm test` (94), Browser `core-workflow` (prüft jetzt, dass kein OTF-Knopf existiert), `edge-workflow`, `document-workflow` und neu `preview-workflow`. Nicht möglich: echtes Safari/iPad (kein WebKit in der Testumgebung).
 
 ## Runde 5 (01.12.2026): Echte ChatGPT-Antwort des Nutzers
 

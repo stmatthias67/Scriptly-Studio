@@ -1220,7 +1220,12 @@ function gapLines(previous: Row, next: Row, L: number, fontSize = 0): number {
   const tall =
     fontSize > 0 &&
     (next.ascent > fontSize * ASCENT * 1.08 || previous.descent > fontSize * DESCENT * 1.08);
-  const needed = tall
+  // Entering or leaving a box or table: its frame line runs between the two
+  // rows, so neither may reach into the other.
+  const frameEdge = (previous.frames ?? []).join(",") !== (next.frames ?? []).join(",");
+  const needed = frameEdge
+    ? previous.descent + next.ascent + L * 0.3
+    : tall
     ? previous.descent + next.ascent + L * 0.1
     : Math.max(0, previous.descent - DESCENDER_ROOM * L) + next.ascent;
   return Math.max(1, Math.ceil(needed / L - EPS)) + (next.gapBefore ?? 0);

@@ -524,10 +524,42 @@ export interface GlyphInkStroke {
  * scale, baseline, slant, width and smoothing the generated font uses. Used for
  * exports that keep handwriting as real, erasable strokes instead of pixels.
  */
+const inkCache = new Map<string, GlyphInkStroke[]>();
+
 export function glyphInkStrokes(
   project: FontProject,
   character: string,
   variantIndex = 0
+): GlyphInkStroke[] {
+  const key = `${project.id}:${project.updatedAt}:${variantIndex}:${character}`;
+  const cached = inkCache.get(key);
+  if (cached) return cached;
+  const result = computeGlyphInkStrokes(project, character, variantIndex);
+  if (inkCache.size > 5000) inkCache.clear();
+  inkCache.set(key, result);
+  return result;
+}
+
+/**
+ * Advance width of a drawn character in em, exactly as written into the
+ * generated font (ink width plus side bearings). Undefined if not drawn.
+ */
+export function glyphAdvanceEm(
+  project: FontProject,
+  character: string,
+  variantIndex = 0
+): number | undefined {
+  if (character === " ") return FIXED_FONT_SETTINGS.wordSpacing / UNITS_PER_EM;
+  const settings = normalizedSettings(project.settings);
+  const strokes = selectedStrokes(project.glyphs?.[character], variantIndex);
+  if (!hasInk(strokes)) return undefined;
+  return advanceFor(inkExtent(strokes, settings).width, settings) / UNITS_PER_EM;
+}
+
+function computeGlyphInkStrokes(
+  project: FontProject,
+  character: string,
+  variantIndex: number
 ): GlyphInkStroke[] {
   const settings = normalizedSettings(project.settings);
   const scale = sourceScale(settings);

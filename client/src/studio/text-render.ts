@@ -8,6 +8,7 @@ import type { FontProject, PageElement, PaperSettings } from "./types";
 import { paperDimensions } from "./types";
 import {
   getFontFamily,
+  glyphAdvanceEm,
   glyphInkStrokes,
   inkedVariants,
   installedFontsVersion,
@@ -220,6 +221,12 @@ interface ExpandedGlyph {
 const expandCache = new Map<string, ExpandedGlyph>();
 
 function textAdvance(source: FontSource, ch: string, size: number, variant: number, fallback: boolean): number {
+  // Own handwriting is measured from its strokes, exactly like the generated
+  // font, so layout never depends on a font file being installed or rendered.
+  if (!fallback && source.project) {
+    const advance = glyphAdvanceEm(source.project, ch, variant);
+    if (advance !== undefined) return advance * size;
+  }
   const ctx = measureContext();
   if (!ctx) return size * (ch === " " ? 0.28 : 0.5);
   ctx.font = fallback
@@ -448,7 +455,20 @@ export function drawItems(
           if (item.italic) ctx.transform(1, 0, -ITALIC_SHEAR, 1, 0, 0);
           ctx.fillStyle = item.color;
           ctx.strokeStyle = item.color;
-          if (part.k === "text") {
+          if (part.k === "text" && !part.fallback && source.project) {
+            // Handwriting is painted from its strokes, exactly like the
+            // GoodNotes ink. Browsers fill the outlines of the generated font
+            // differently (Safari shows boxes where a stroke runs back over
+            // itself), so the font file is never used for painting.
+            const strokes = glyphInkStrokes(source.project, part.ch, part.variant);
+            for (const stroke of strokes) {
+              ctx.lineWidth = Math.max(0.3, stroke.width * part.size * (item.bold ? BOLD_FACTOR : 1));
+              strokePolyline(
+                ctx,
+                stroke.points.map(point => [part.x + point.x * part.size, part.y - point.y * part.size] as [number, number])
+              );
+            }
+          } else if (part.k === "text") {
             ctx.font = part.fallback
               ? `${item.bold ? "700" : "400"} ${part.size}px ${FALLBACK_FONT_STACK}`
               : `400 ${part.size}px "${source.family(part.variant)}", ${FALLBACK_FONT_STACK}`;

@@ -16,7 +16,7 @@ Lokal mitgelieferte Schriftdateien der Pakete `@fontsource/manrope`, `@fontsourc
 
 | Paket | Version | Verwendung |
 | --- | --- | --- |
-| `opentype.js` | 2.0.0 | Erzeugung echter OTF-Dateien aus den Strichen (`font-engine.ts`): `Glyph`/`Path`/`Font`, `.notdef`-Glyphe, Unicode-Zuordnung, `toArrayBuffer()`. Doku: https://opentype.js.org/ |
+| `opentype.js` | 2.0.0 | Erzeugt aus den Strichen interne Browser-Schriften (`font-engine.ts`, Rückfall für Altdokumente). Es gibt keinen OTF-Download mehr; gemalt wird die Handschrift aus den Strichen. Doku: https://opentype.js.org/ |
 | `jszip` | 3.10.1 | ZIP-Archiv der `.goodnotes`-Notizbücher |
 | `jspdf` | 4.2.1 | PDF-Papieranlage je Seite innerhalb des GoodNotes-Notizbuchs (kein eigener PDF-Export) |
 | `idb` | 8.x | IndexedDB-Zugriff (`storage.ts`) |

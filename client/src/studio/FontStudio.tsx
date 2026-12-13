@@ -13,7 +13,6 @@ import {
   ChevronLeft,
   CircleHelp,
   Copy,
-  Download,
   Eraser,
   Eye,
   Feather,
@@ -29,16 +28,16 @@ import { useLocation } from "wouter";
 import { toast } from "sonner";
 import type { FontProject, Glyph, Point, Stroke } from "./types";
 import {
-  buildFont,
   FONT_BASELINE,
   getFontFamily,
+  inkedVariants,
   loadFont,
   variantForOccurrence,
 } from "./font-engine";
 import { Modal, NumberField } from "./components";
 import { eraseStrokes } from "./stroke-tools";
 import { planLimits } from "./plan";
-import { HandwritingSample, InkStroke } from "./HandwritingSample";
+import { HandwritingSample, InkLetter, InkStroke } from "./HandwritingSample";
 import { fontHasEdits, newFontProject, useStudio } from "./store";
 import {
   fontCharacterGroups,
@@ -87,6 +86,26 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
+/** One visible character that can be drawn (no spaces or control characters). */
+function isDrawableCharacter(character: string): boolean {
+  const code = character.codePointAt(0) ?? 0;
+  return Array.from(character).length === 1 && code > 32 && !/\s/.test(character) && !(code >= 0x7f && code < 0xa0);
+}
+
+const STANDARD_CHARACTERS = new Set<string>(
+  fontCharacterGroups.flatMap(item => [...item.characters])
+);
+
+/** Characters of a font that are not in any standard group, in code point order. */
+function extraFontCharacters(project: FontProject, added: string[] = []): string[] {
+  const keys = Object.keys(project.glyphs ?? {}).filter(
+    character => isDrawableCharacter(character) && project.glyphs[character]?.variants.some(containsInk)
+  );
+  return Array.from(new Set([...keys, ...added]))
+    .filter(character => !STANDARD_CHARACTERS.has(character))
+    .sort((a, b) => (a.codePointAt(0) ?? 0) - (b.codePointAt(0) ?? 0));
+}
+
 function projectCharacterCount(project: FontProject) {
   return Object.values(project.glyphs).filter(glyph =>
     glyph.variants.some(containsInk)
@@ -116,15 +135,6 @@ function missingPreviewCharacters(
       )
     ),
   ];
-}
-
-function safeFileName(value: string) {
-  return (
-    (value.trim() || "meine-handschrift")
-      .replace(/[^a-z0-9äöüß]+/gi, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 60) || "meine-handschrift"
-  );
 }
 
 function formatDate(timestamp: number) {
@@ -216,7 +226,7 @@ function FontWorkspace({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const activePointer = useRef<number | null>(null);
   const [request] = useState(readCharacterRequest);
-  const groups: ReadonlyArray<{
+  const baseGroups: ReadonlyArray<{
     id: string;
     label: string;
     characters: readonly string[];
@@ -231,7 +241,7 @@ function FontWorkspace({
     cloneStrokes(currentVariantStrokes(initialProject, firstCharacter, 0))
   );
   const [project, setProject] = useState(initialProject);
-  const [groupId, setGroupId] = useState<FontGroupId | "missing">(
+  const [groupId, setGroupId] = useState<FontGroupId | "missing" | "extra">(
     request.characters.length ? "missing" : "upper"
   );
   const [activeCharacter, setActiveCharacter] = useState(firstCharacter);
@@ -276,6 +286,8 @@ function FontWorkspace({
     )
   );
   const [fontName, setFontName] = useState(initialProject.name);
+  const [addedCharacters, setAddedCharacters] = useState<string[]>([]);
+  const [newCharacter, setNewCharacter] = useState("");
 
   // The width guides follow the template letter, so they show how wide this
   // particular character should be (an "m" is wider than an "i").
@@ -398,9 +410,22 @@ function FontWorkspace({
   }, [project, activeVariant]);
 
   const currentVariants = getVariants(project.glyphs[activeCharacter]);
+  // Characters outside the standard groups (added for a document or by hand)
+  // get their own group, so they can always be opened and changed again.
+  const extraCharacters = extraFontCharacters(project, addedCharacters);
+  const groups: ReadonlyArray<{
+    id: string;
+    label: string;
+    characters: readonly string[];
+  }> = [...baseGroups, { id: "extra", label: t.extraGroup, characters: extraCharacters }];
   const group = groups.find(item => item.id === groupId) ?? groups[0];
-  const allCharacters = fontCharacterGroups.flatMap(item => item.characters);
-  const finished = projectCharacterCount(project);
+  const allCharacters = [
+    ...fontCharacterGroups.flatMap(item => item.characters),
+    ...extraCharacters,
+  ];
+  const finished = allCharacters.filter(character =>
+    project.glyphs[character]?.variants.some(containsInk)
+  ).length;
   const overallProgress = allCharacters.length
     ? Math.round((finished / allCharacters.length) * 100)
     : 0;
@@ -639,29 +664,6 @@ function FontWorkspace({
     }
   }
 
-  function downloadFont() {
-    if (!finished) {
-      toast.error(t.exportEmpty);
-      return;
-    }
-    try {
-      const file = buildFont(project).toArrayBuffer();
-      const blob = new Blob([file], { type: "font/otf" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${safeFileName(project.name)}.otf`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success(t.exportReady);
-    } catch (error) {
-      console.error(error);
-      toast.error(t.exportError);
-    }
-  }
-
   return (
     <main className="font-studio page-shell">
       <header className="font-studio-header">
@@ -698,10 +700,6 @@ function FontWorkspace({
               aria-label={t.nameLabel}
             />
           </label>
-          <button className="btn primary" type="button" onClick={downloadFont}>
-            <Download size={16} />
-            {t.export}
-          </button>
         </div>
       </header>
 
@@ -787,8 +785,8 @@ function FontWorkspace({
                 aria-selected={groupId === item.id}
                 className={groupId === item.id ? "active" : ""}
                 onClick={() => {
-                  setGroupId(item.id as FontGroupId | "missing");
-                  switchCharacter(item.characters[0]);
+                  setGroupId(item.id as FontGroupId | "missing" | "extra");
+                  if (item.characters.length) switchCharacter(item.characters[0]);
                 }}
               >
                 {item.label}
@@ -829,6 +827,38 @@ function FontWorkspace({
               );
             })}
           </div>
+          {group.id === "extra" && (
+            <form
+              className="font-add-character"
+              onSubmit={event => {
+                event.preventDefault();
+                const character = Array.from(newCharacter.trim())[0];
+                if (!character || !isDrawableCharacter(character)) {
+                  toast.error(t.addCharacterInvalid);
+                  return;
+                }
+                setNewCharacter("");
+                if (!extraCharacters.includes(character) && !fontCharacterGroups.some(item => (item.characters as readonly string[]).includes(character)))
+                  setAddedCharacters(current => [...current, character]);
+                switchCharacter(character);
+              }}
+            >
+              {!extraCharacters.length && <p>{t.extraEmpty}</p>}
+              <label>
+                <span>{t.addCharacter}</span>
+                <input
+                  value={newCharacter}
+                  onChange={event => setNewCharacter(event.target.value)}
+                  placeholder={t.addCharacterPlaceholder}
+                  aria-label={t.addCharacter}
+                  maxLength={4}
+                />
+              </label>
+              <button type="submit" className="btn secondary small">
+                {t.addCharacterButton}
+              </button>
+            </form>
+          )}
         </aside>
 
         <section
@@ -1127,6 +1157,15 @@ function FontWorkspace({
                 occurrence,
                 activeVariant
               );
+              if (character !== " " && inkedVariants(project.glyphs?.[character]).length)
+                return (
+                  <InkLetter
+                    key={`${index}-${character}`}
+                    project={project}
+                    character={character}
+                    variant={variant}
+                  />
+                );
               const family = previewFamilies[variant] ?? previewFamilies[0];
               return (
                 <span
@@ -1160,22 +1199,6 @@ function FontWorkspace({
             </>
           )}
         </div>
-      </section>
-
-      <section className="font-export-note card">
-        <Download size={18} />
-        <div>
-          <strong>{t.export}</strong>
-          <p>{t.exportDescription}</p>
-          <small>{t.installHint}</small>
-        </div>
-        <button
-          className="btn secondary small"
-          type="button"
-          onClick={downloadFont}
-        >
-          {t.export}
-        </button>
       </section>
 
       <Modal
