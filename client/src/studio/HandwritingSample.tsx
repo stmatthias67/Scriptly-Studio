@@ -1,5 +1,5 @@
 import type { FontProject, Stroke } from "./types";
-import { inkedVariants } from "./font-engine";
+import { glyphAdvanceEm, glyphInkStrokes, inkedVariants } from "./font-engine";
 import { pressureWidth } from "./stroke-tools";
 import { fontCharacterGroups } from "./locales/fonts";
 import "./HandwritingSample.css";
@@ -120,5 +120,53 @@ export function HandwritingSample({
         );
       })}
     </span>
+  );
+}
+
+/** Vertical extent of a letter box in em: above and below the baseline. */
+const LETTER_ABOVE = 0.85;
+const LETTER_BELOW = 0.35;
+
+/**
+ * One character of a handwriting inside running text, painted from its
+ * strokes with the same placement and width as in documents and GoodNotes.
+ * Returns null if the character is not drawn.
+ */
+export function InkLetter({
+  project,
+  character,
+  variant = 0,
+}: {
+  project: FontProject;
+  character: string;
+  variant?: number;
+}) {
+  const advance = glyphAdvanceEm(project, character, variant);
+  if (advance === undefined) return null;
+  const strokes = glyphInkStrokes(project, character, variant);
+  return (
+    <svg
+      className="ink-letter"
+      viewBox={`0 ${-LETTER_ABOVE} ${advance} ${LETTER_ABOVE + LETTER_BELOW}`}
+      style={{
+        width: `${advance}em`,
+        height: `${LETTER_ABOVE + LETTER_BELOW}em`,
+        verticalAlign: `${-LETTER_BELOW}em`,
+      }}
+      aria-hidden="true"
+    >
+      {strokes.map((stroke, index) => (
+        <polyline
+          key={index}
+          points={(stroke.points.length === 1
+            ? [stroke.points[0], { x: stroke.points[0].x + 0.001, y: stroke.points[0].y }]
+            : stroke.points
+          )
+            .map(point => `${point.x},${-point.y}`)
+            .join(" ")}
+          strokeWidth={stroke.width}
+        />
+      ))}
+    </svg>
   );
 }

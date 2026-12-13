@@ -1,5 +1,7 @@
 # Testbericht Scriptly Studio
 
+> **Historischer Bericht (21.11.2026, Code-Stand `e7bf0fb`).** Er beschreibt den Stand **vor** den Arbeitsrunden 1–5. Viele Befunde wurden in Runde 1 behoben (siehe [`ABSCHLUSSBERICHT.md`](ABSCHLUSSBERICHT.md), Abschnitt „Runde 1 – A. Behobene Probleme“), andere betreffen Funktionen, die es inzwischen nicht mehr gibt (Fixierung, Verschieben, „Auf neuer Seite fortsetzen“, eine `.goodnotes`-Datei pro Seite). Für den aktuellen Stand gelten [`README.md`](README.md) und [`TODO.md`](TODO.md).
+
 Stand: 21. November 2026, Code-Stand `e7bf0fb`.
 
 Fünf Test-Agenten haben die ganze Website im Browser durchgespielt (Chromium, Playwright), ohne den Code zu ändern. Jeder Fehler unten wurde tatsächlich nachgestellt; „unsicher“ heißt, dass der Fehler nur teilweise belegt ist oder gewollt sein könnte.

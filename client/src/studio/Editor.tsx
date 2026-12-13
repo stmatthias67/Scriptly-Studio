@@ -106,6 +106,10 @@ export default function Editor({ documentId }: { documentId: string }) {
   const canvasAreaRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const zoomAnchor = useRef<{ fx: number; fy: number; cx: number; cy: number } | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  /** Changes on every pinch step, so the view also follows two-finger panning. */
+  const [pinchStep, setPinchStep] = useState(0);
   const documentRef = useRef(document);
   documentRef.current = document;
   /** State before a text field was focused; only recorded once something changes. */
@@ -343,6 +347,8 @@ export default function Editor({ documentId }: { documentId: string }) {
     }
     setZoom(target);
   };
+  const changeZoomRef = useRef(changeZoom);
+  changeZoomRef.current = changeZoom;
 
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current;
@@ -355,7 +361,7 @@ export default function Editor({ documentId }: { documentId: string }) {
     // Keep that point of the paper where it was.
     area.scrollLeft += rect.left - areaRect.left + anchor.fx * rect.width - anchor.cx;
     area.scrollTop += rect.top - areaRect.top + anchor.fy * rect.height - anchor.cy;
-  }, [zoom]);
+  }, [zoom, pinchStep]);
 
   const onWheel = (event: WheelEvent<HTMLElement>) => {
     // Trackpad pinch arrives as wheel + ctrlKey; Ctrl/Cmd + wheel zooms too.
@@ -374,6 +380,98 @@ export default function Editor({ documentId }: { documentId: string }) {
     };
     area.addEventListener("wheel", stop, { passive: false });
     return () => area.removeEventListener("wheel", stop);
+  }, [showAllPages]);
+
+  // Pinch with two fingers (touch screens) or the Safari trackpad gesture
+  // zooms the paper directly; the point between the fingers stays under them
+  // and moving both fingers pans the view.
+  useEffect(() => {
+    const area = canvasAreaRef.current;
+    if (!area || showAllPages) return;
+    let pinch: { distance: number; zoom: number; fx: number; fy: number } | null = null;
+    let gestureZoom: number | null = null;
+    let frame = 0;
+    let pending: { zoom: number; cx: number; cy: number } | null = null;
+    const flush = () => {
+      frame = 0;
+      if (!pending || !pinch) return;
+      const areaRect = area.getBoundingClientRect();
+      zoomAnchor.current = {
+        fx: pinch.fx,
+        fy: pinch.fy,
+        cx: pending.cx - areaRect.left,
+        cy: pending.cy - areaRect.top,
+      };
+      setZoom(clampZoom(pending.zoom));
+      setPinchStep(step => step + 1);
+      pending = null;
+    };
+    const fingers = (event: TouchEvent) => {
+      const [a, b] = [event.touches[0], event.touches[1]];
+      return {
+        distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        cx: (a.clientX + b.clientX) / 2,
+        cy: (a.clientY + b.clientY) / 2,
+      };
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 2) return;
+      const stage = stageRef.current;
+      if (!stage) return;
+      const { distance, cx, cy } = fingers(event);
+      const rect = stage.getBoundingClientRect();
+      pinch = {
+        distance: Math.max(1, distance),
+        zoom: zoomRef.current,
+        fx: (cx - rect.left) / rect.width,
+        fy: (cy - rect.top) / rect.height,
+      };
+      event.preventDefault();
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!pinch || event.touches.length !== 2) return;
+      event.preventDefault();
+      const { distance, cx, cy } = fingers(event);
+      pending = { zoom: (pinch.zoom * distance) / pinch.distance, cx, cy };
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length < 2) pinch = null;
+    };
+    // Safari only: trackpad pinch on the Mac (and the matching iPad gesture).
+    type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      gestureZoom = zoomRef.current;
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      if (pinch || gestureZoom === null) return;
+      const gesture = event as GestureEvent;
+      changeZoomRef.current(gestureZoom * gesture.scale, gesture);
+    };
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault();
+      gestureZoom = null;
+    };
+    const options = { passive: false } as const;
+    area.addEventListener("touchstart", onTouchStart, options);
+    area.addEventListener("touchmove", onTouchMove, options);
+    area.addEventListener("touchend", onTouchEnd);
+    area.addEventListener("touchcancel", onTouchEnd);
+    area.addEventListener("gesturestart", onGestureStart, options);
+    area.addEventListener("gesturechange", onGestureChange, options);
+    area.addEventListener("gestureend", onGestureEnd, options);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      area.removeEventListener("touchstart", onTouchStart);
+      area.removeEventListener("touchmove", onTouchMove);
+      area.removeEventListener("touchend", onTouchEnd);
+      area.removeEventListener("touchcancel", onTouchEnd);
+      area.removeEventListener("gesturestart", onGestureStart);
+      area.removeEventListener("gesturechange", onGestureChange);
+      area.removeEventListener("gestureend", onGestureEnd);
+    };
   }, [showAllPages]);
 
   /* ---------------- export ---------------- */

@@ -1,5 +1,7 @@
 # Dokument-Werkzeugleiste (entfernt, für späteren Wiedereinbau)
 
+> **Archiv.** Diese Werkzeugleiste gibt es im aktuellen Editor nicht mehr. Seit Runde 3 entstehen Dokumente aus ihrem Inhalt im [Scriptly Format](scriptly-format.md); Überschriften, Listen, Aufgaben, Kästen und Tabellen werden dort geschrieben, nicht per Knopf eingefügt. Auch das Verschieben, Skalieren, Drehen und Fixieren einzelner Elemente sowie die Eigenschaften-Leiste je Element sind entfallen. Diese Seite dokumentiert nur, was die Leiste früher tat.
+
 Diese Leiste stand im Dokument-Editor über der Seite. Sie ist aus der Oberfläche
 entfernt; die Beschreibung hier hält fest, was jeder Knopf getan hat, damit die
 Funktionen an anderer Stelle wieder eingebaut werden können.
@@ -60,13 +62,14 @@ Schriftgröße ÷ 15, begrenzt auf 1 bis 8 px. Die Farbe ist die Standardfarbe.
 | Kontrollkästchen | `checkbox`  | 28 × 28 px    | Quadrat mit hellem Grund; wenn `checked` gesetzt ist, mit Haken. Startet leer                                                                                                                   |
 | Markierung       | `highlight` | 240 × 32 px   | Gefüllte Fläche in Gelb `#e8bd4b` mit 22 % Deckkraft, wie ein Textmarker                                                                                                                        |
 
-Alle Grafiken lassen sich drehen und werden in Vorschau und Export vom selben
-Renderer gezeichnet (`drawGraphicElement` in `render.ts`). Der Renderer, die
-Typen und die Eigenschaften-Leiste bleiben erhalten, damit bestehende Dokumente
-mit solchen Elementen weiter korrekt angezeigt und bearbeitet werden.
+Grafiken wurden in Vorschau und Export vom selben Renderer gezeichnet
+(`drawGraphicElement` in `render.ts`). Renderer und Typen (`PageElement` in
+`types.ts`) sind weiterhin vorhanden, damit ältere Dokumente mit solchen
+Elementen korrekt angezeigt und exportiert werden; bearbeiten oder verschieben
+lassen sich diese Elemente nicht mehr.
 
 ## Weiterer Knopf in der Leiste
 
 - **Alle Seiten / Seite bearbeiten**: schaltet zwischen der Seitenübersicht
-  (alle Seiten als Vorschau) und der Bearbeitung einer Seite um. Dieser Knopf
-  ist **nicht** entfallen, er sitzt jetzt oben rechts neben „Exportieren“.
+  (alle Seiten als Vorschau) und der Einzelseite um. Dieser Knopf ist **nicht**
+  entfallen, er sitzt in der Kopfzeile des Editors neben „Exportieren“.

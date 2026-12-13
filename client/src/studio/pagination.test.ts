@@ -68,7 +68,7 @@ describe("Dokumente aus dem Inhalt aufbauen", () => {
   });
 
   it("langer Text wird ohne Verlust, Dopplung oder Umsortierung auf viele Seiten verteilt", () => {
-    const text = `${words(4000)}\n\nZweiter Absatz\n${words(300)}`;
+    const text = `${words(6000)}\n\nZweiter Absatz\n${words(300)}`;
     const result = buildPages(source(text), [project]);
     if (!result.ok) throw new Error("build failed");
     expect(result.pages.length).toBeGreaterThanOrEqual(10);

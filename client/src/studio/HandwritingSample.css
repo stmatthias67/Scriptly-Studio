@@ -38,3 +38,12 @@
 :root[data-theme="dark"] .handwriting-sample .font-stroke-dot {
   fill: #e3ebe4;
 }
+
+.ink-letter {
+  display: inline-block;
+  fill: none;
+  overflow: visible;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

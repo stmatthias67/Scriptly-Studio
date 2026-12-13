@@ -2,6 +2,43 @@
 
 Das Scriptly Format ist die Textsprache, in der KI-Systeme (oder Menschen) Inhalte für Scriptly schreiben. Scriptly erkennt es automatisch im Inhaltsfeld und setzt es in Handschrift auf die Linien des Blatts. Der vollständige Prompt für KI-Systeme liegt in `client/src/studio/sf/prompt.ts` und wird über „KI-Prompt kopieren“ in die Zwischenablage gelegt.
 
+## Benutzung in Kürze
+
+1. Im Generator („Neues Dokument“) oder im Editor auf „KI-Prompt kopieren“ klicken und den Prompt einer KI geben.
+2. Die Antwort (Codeblock) kopieren und ins Inhaltsfeld einfügen. Unter dem Feld zeigt Scriptly, ob das Format erkannt wurde, was automatisch korrigiert wurde und welche Probleme es gibt (mit Zeilennummer).
+3. Erstellen bzw. im Editor kurz warten – das Dokument wird in der Handschrift auf das Blatt gesetzt.
+
+Beispiel:
+
+```
+[[SF:DOC version=1.1]]
+[[SF:H1]]Brüche[[/SF:H1]]
+[[SF:TASK number=1]]Berechne [[SF:FRAC:3/4]] + [[SF:FRAC:1/8]].[[/SF:TASK]]
+[[SF:SPACE lines=2/]]
+Merke: [[SF:BOLD]]erst gleichnamig machen[[/SF:BOLD]], z. B. x[[SF:SUP]]2[[/SF:SUP]] und [[SF:ROOT:25]].
+[[SF:COORD x="-5..5" y="-3..3" grid=yes]]
+[[SF:PLOT f="x^2-2" label="f"/]]
+[[/SF:COORD]]
+[[/SF:DOC]]
+```
+
+### Wo der Code liegt
+
+| Datei (`client/src/studio/`) | Aufgabe |
+| --- | --- |
+| `sf/prompt.ts` | Prompt für „KI-Prompt kopieren“ |
+| `sf/normalize.ts` | Reparatur von KI-Ausgaben vor dem Parsen |
+| `sf/latex.ts` | LaTeX-Mathematik → SF-Knoten |
+| `sf/parser.ts` | Parser (`parseSf`, `looksLikeSf`), Aliasnamen, Diagnosen |
+| `sf/ast.ts` | Knotentypen, `SF_VERSION` |
+| `sf/expr.ts` | Funktionsterme für `PLOT` |
+| `sf/symbols.ts` | Symbolnamen für `SYM` |
+| `sf/layout.ts` | Satz auf den Schreiblinien und Seitenaufteilung |
+| `sf/serialize.ts` | Zurückschreiben der Seitenteile als SF-Text |
+| `SfAssist.tsx` | „KI-Prompt kopieren“ und Statusanzeige unter dem Inhaltsfeld |
+
+Tests: `sf/parser.test.ts`, `sf/layout.test.ts`, `sf/robustness.test.ts` (mit der echten ChatGPT-Antwort aus `sf/fixtures/chatgpt-arbeitsblatt.txt`).
+
 ## Version 1.1
 
 SF 1.1 ist voll kompatibel zu 1.0: Jedes 1.0-Dokument wird unverändert gelesen. Neu sind der KI-Prompt mit Codeblock-Ausgabe, die Gerade `LINE`, die automatische Reparatur typischer KI-Abweichungen und die Umwandlung von LaTeX-Mathematik (siehe unten). Seiten speichern ihren Teil als `[[SF:DOC version=1.1]]`.

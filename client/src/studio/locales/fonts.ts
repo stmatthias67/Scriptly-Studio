@@ -18,8 +18,7 @@ export const fontTexts = {
   cancel: "Abbrechen",
   confirmRemove: "Schrift löschen",
   nameLabel: "Name der Schrift",
-  nameHint:
-    "Bis zu 80 Zeichen. Der Name erscheint in der exportierten OTF-Datei.",
+  nameHint: "Bis zu 80 Zeichen.",
   nameRequired: "Bitte gib deiner Schrift einen Namen.",
   saved: "Schrift gespeichert.",
   renamed: "Schrift umbenannt.",
@@ -46,6 +45,13 @@ export const fontTexts = {
   eraser: "Radierer",
   penWidth: "Dicke",
   missingGroup: "Fehlende Zeichen",
+  extraGroup: "Weitere Zeichen",
+  extraEmpty:
+    "Hier erscheinen alle Zeichen außerhalb der Gruppen oben, z. B. die du für ein Dokument ergänzt hast.",
+  addCharacter: "Eigenes Zeichen hinzufügen",
+  addCharacterPlaceholder: "z. B. ✓ oder €",
+  addCharacterButton: "Hinzufügen",
+  addCharacterInvalid: "Bitte gib genau ein sichtbares Zeichen ein.",
   missingBanner: "Für dein Dokument fehlen diese Zeichen:",
   missingOpen: "noch offen",
   missingDone: "Alle fehlenden Zeichen sind gezeichnet.",
@@ -102,7 +108,7 @@ export const fontTexts = {
   variantLimit: "Bis zu drei Varianten pro Zeichen sind möglich.",
   firstVariant: "Mindestens eine Variante bleibt erhalten.",
   variantDescription:
-    "Die ausgewählte Variante wird in der Vorschau angezeigt. Der OTF-Export enthält die erste Variante jedes Zeichens.",
+    "Die ausgewählte Variante wird in der Vorschau angezeigt.",
   settings: "Schrifteinstellungen",
   size: "Zeichengröße",
   baseline: "Grundlinie",
@@ -113,7 +119,7 @@ export const fontTexts = {
   smoothness: "Glättung",
   variation: "Variationsanteil",
   variationDescription:
-    "Hast du für ein Zeichen mehrere Varianten gezeichnet, wechseln Schriftprobe, Dokumente und Export sie automatisch ab. Die OTF-Datei enthält nur die erste Variante.",
+    "Hast du für ein Zeichen mehrere Varianten gezeichnet, wechseln Schriftprobe, Dokumente und Export sie automatisch ab.",
   preview: "Schriftprobe",
   previewText: "Vorschautext",
   previewDefault:
@@ -122,19 +128,9 @@ export const fontTexts = {
     "Noch fehlen Zeichen. Nicht gezeichnete Zeichen erscheinen in der Ersatzschrift.",
   missingCharacters: "Fehlende Zeichen",
   noMissingCharacters: "Alle Zeichen dieser Probe sind gezeichnet.",
-  export: "OTF herunterladen",
-  exportDescription:
-    "Du erhältst eine echte OTF-Datei mit Unicode-Zuordnung. Sie enthält die erste Variante jedes gezeichneten Zeichens.",
-  exportReady: "OTF-Datei wird heruntergeladen.",
-  exportError: "Die OTF-Datei konnte nicht erstellt werden.",
-  exportEmpty:
-    "Zeichne mindestens ein Zeichen, bevor du eine OTF-Datei exportierst.",
-  installHint:
-    "Zum Installieren öffnest du die heruntergeladene .otf-Datei im Betriebssystem. Nicht gezeichnete Zeichen bleiben fehlend; automatische Varianten und komplexe Ligaturen sind nicht enthalten.",
   selectedVariant: "Ausgewählte Variante",
   deleteAria: "Schrift löschen",
   editAria: "Schrift bearbeiten",
-  downloadAria: "OTF herunterladen",
   duplicateAria: "Schrift duplizieren",
   emptyDrawing: "Noch keine Striche. Zeichne direkt auf das Blatt.",
 } as const;
